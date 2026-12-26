@@ -8,6 +8,7 @@ public partial class Toy : RigidBody3D
     public static readonly string[] Palette = ["ffce35", "ff91aa", "7ed96f", "fff5de", "bba0ff", "e59252", "62caff", "fffafa", "ff7940"];
     public int Kind { get; private set; }
     public float Radius { get; private set; }
+    public float RiseTime { get; set; }
     public MeshInstance3D Visual { get; private set; } = null!;
     MeshInstance3D shadow = null!;
     Material highlightMaterial = null!;

@@ -7,13 +7,14 @@ namespace Goose.Gameplay;
 
 public partial class Table
 {
-    const float DefaultPitch = 54;
+    const float DefaultPitch = 55;
     const float Distance = 22;
     readonly Dictionary<int, TriangleMesh> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
     float yaw, pitch, idleTime;
+    float hoverCountdown;
     Toy? highlighted;
     Toy? lit;
 
@@ -76,9 +77,11 @@ public partial class Table
     {
         float a = Mathf.DegToRad(pitch);
         float b = Mathf.DegToRad(yaw);
-        camera.Position = new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * Distance;
-        // Frame the basin above center, leaving room for the tray at the bottom.
-        camera.Rotation = new Vector3(-a - .067f, b, 0);
+        camera.Position = Vector3.Up * Bath.WaterY +
+            new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * Distance;
+        // Frame the basin above center, leaving room for the tray at the bottom
+        // and the pile's peak at the top.
+        camera.Rotation = new Vector3(-a - .075f, b, 0);
     }
 
     void RegisterToy(Toy toy)
@@ -100,16 +103,26 @@ public partial class Table
         Vector3 ray = camera.ProjectRayNormal(screen);
         foreach (var toy in toys)
         {
+            if (!toy.Visible) continue;
             if ((toy.Position - origin).Cross(ray).LengthSquared() > 2.56f * toy.Radius * toy.Radius) continue;
             var transform = toy.Visual.GlobalTransform;
             var inverse = transform.AffineInverse();
             using var result = surfaces[toy.Kind].IntersectRay(inverse * origin, (inverse.Basis * ray).Normalized());
             if (result.Count == 0) continue;
             var point = transform * result["position"].AsVector3();
+            if (point.Y < Bath.WaterY || BlockedByWall(origin, ray, point)) continue;
             hits.Add((toy, (point - origin).Dot(ray)));
         }
         hits.Sort((a, b) => a.depth.CompareTo(b.depth));
         return hits.Count == 0 ? null : hits[0].toy;
+    }
+
+    // A ray to a point below the lip must enter through the open top.
+    static bool BlockedByWall(Vector3 origin, Vector3 ray, Vector3 point)
+    {
+        if (point.Y >= Bath.RimY || ray.Y >= 0) return false;
+        var p = origin + ray * ((Bath.RimY - origin.Y) / ray.Y);
+        return p.X * p.X + p.Z * p.Z > 36;
     }
 
     bool InPlayArea(Vector2 point) => hud.InPlayArea(point);
@@ -118,6 +131,7 @@ public partial class Table
     {
         holding = rotating = false;
         highlighted = null;
+        hoverCountdown = 0;
         SetLit(null);
     }
 
@@ -131,11 +145,12 @@ public partial class Table
         {
             pointer = move.Position;
             hovering = true;
+            hoverCountdown = 0;
             if (holding && (rotating || pointer.DistanceTo(down) > 10))
             {
                 rotating = true;
                 yaw = Mathf.Clamp(yaw - move.Relative.X * .21f, -28, 28);
-                pitch = Mathf.Clamp(pitch + move.Relative.Y * .14f, 33, 67);
+                pitch = Mathf.Clamp(pitch + move.Relative.Y * .14f, 42, 72);
                 AimCamera();
             }
         }
@@ -166,6 +181,9 @@ public partial class Table
             return;
         }
         if (Mode != Screen.Play) return;
+        hoverCountdown -= delta;
+        if (!holding && hovering && hoverCountdown > 0) return;
+        hoverCountdown = .09f;
         highlighted = null;
         if (!rotating && (holding || hovering) && InPlayArea(pointer) && pending < 0)
             highlighted = FindToy(pointer);

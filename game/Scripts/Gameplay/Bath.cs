@@ -4,23 +4,31 @@ using System.Collections.Generic;
 
 namespace Goose.Gameplay;
 
-/// <summary>Stationary scenery. The playable floor is the y=0 plane inside the porcelain rim.</summary>
+/// <summary>The visible bath and pick rays use the same level waterline and rim.</summary>
 public partial class Bath : Node3D
 {
+    public const float WaterY = 1.18f, RimY = 1.46f;
+    const float BottomY = -1.34f;
     const string Ivory = "fff3d5", Brass = "f5ad4f", Honey = "ba692e", Teal = "1b958d";
     readonly Dictionary<string, StandardMaterial3D> materials = new();
     readonly Dictionary<(Mesh, string), List<Transform3D>> parts = new();
     readonly SphereMesh orb = new() { Radius = 1, Height = 2, RadialSegments = 20, Rings = 12 };
     readonly CylinderMesh rod = new() { TopRadius = 1, BottomRadius = 1, Height = 1, RadialSegments = 28 };
+    ShaderMaterial water = null!;
+    readonly Vector3[] ripples = new Vector3[3];
+    int nextRipple;
 
     public override void _Ready()
     {
         Name = "Spa";
         AddSurface("Tiles", new PlaneMesh { Size = new(140, 140) }, "tiles", -1.4f);
-        AddSurface("Water", new CylinderMesh
+        // The top face seals the bowl at 90% of its depth. Hidden objects must
+        // not bleed through the colour or depth buffer as they surface.
+        water = AddSurface("Water", new CylinderMesh
         {
-            TopRadius = 6.05f, BottomRadius = 6.05f, Height = .12f, RadialSegments = 128
-        }, "water", -.06f);
+            TopRadius = 6.01f, BottomRadius = 6.01f, Height = .12f, RadialSegments = 128
+        }, "water", WaterY - .06f);
+        SetProcess(false);
         Backdrop();
         Basin();
         AddBubbles();
@@ -42,6 +50,28 @@ public partial class Bath : Node3D
         parts.Clear();
     }
 
+    // Share one material and a bounded set of ripple origins, even for a whole
+    // wave of new toys. No particles or nodes are needed per interaction.
+    public void Ripple(Vector3 worldPosition)
+    {
+        var point = ToLocal(worldPosition);
+        ripples[nextRipple] = new Vector3(point.X, point.Z, 1);
+        nextRipple = (nextRipple + 1) % ripples.Length;
+        SetProcess(true);
+    }
+
+    public override void _Process(double delta)
+    {
+        bool active = false;
+        for (int i = 0; i < ripples.Length; i++)
+        {
+            ripples[i].Z = Mathf.Max(0, ripples[i].Z - (float)delta * 1.08f);
+            active |= ripples[i].Z > 0;
+        }
+        water.SetShaderParameter("ripples", ripples);
+        if (!active) SetProcess(false);
+    }
+
     void AddBubbles()
     {
         var foam = new ShaderMaterial { Shader = GD.Load<Shader>("res://scenes/main/bubbles.gdshader") };
@@ -54,7 +84,7 @@ public partial class Bath : Node3D
         {
             float a = Mathf.Tau * i / bubbles.InstanceCount;
             float r = .10f + .034f * (i * 13 % 6);
-            Vector3 p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (5.55f + .25f * Mathf.Sin(i * 17));
+            Vector3 p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (5.55f + .25f * Mathf.Sin(i * 17)) + Vector3.Up * WaterY;
             bubbles.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * r), p));
         }
         AddChild(new MultiMeshInstance3D
@@ -64,10 +94,11 @@ public partial class Bath : Node3D
         });
     }
 
-    void AddSurface(string name, Mesh mesh, string effect, float height)
+    ShaderMaterial AddSurface(string name, Mesh mesh, string effect, float height)
     {
         var finish = new ShaderMaterial { Shader = GD.Load<Shader>($"res://scenes/main/bath_{effect}.gdshader") };
         AddChild(new MeshInstance3D { Name = name, Mesh = mesh, MaterialOverride = finish, Position = Vector3.Up * height });
+        return finish;
     }
 
     StandardMaterial3D Paint(string color)
@@ -122,33 +153,31 @@ public partial class Bath : Node3D
 
     void Basin()
     {
-        // y is measured at the rear. Lower the front lip so a small toy against it remains visible.
         void Ring(string name, string color, int flutes, params (float Radius, float Y)[] profile)
         {
             Sweep(name, color, profile.Length, flutes > 0 ? flutes * 8 : 160, (i, a) =>
             {
                 var (radius, y) = profile[i];
-                float front = Mathf.SmoothStep(-.48f, .94f, Mathf.Cos(a));
                 if (flutes > 0) radius += .046f * Mathf.Cos(flutes * a);
-                y -= .74f * front * Mathf.SmoothStep(-.85f, .94f, y);
                 return new(radius * Mathf.Sin(a), y, radius * Mathf.Cos(a));
             });
         }
         Ring("Foot", "175b5b", 0, (5.82f, -1.4f), (5.93f, -1.36f), (5.98f, -1.14f), (6.06f, -1.09f));
         Ring("LowerBand", Brass, 0, (5.90f, -1.25f), (6.04f, -1.23f), (6.13f, -1.11f), (6.10f, -.98f));
         Ring("FlutedBody", Teal, 68, (6.01f, -1.15f), (6.13f, -1.01f), (6.24f, -.64f),
-            (6.31f, .46f), (6.33f, 1.04f), (6.26f, 1.22f));
+            (6.31f, .46f), (6.33f, 1.04f), (6.26f, 1.16f));
         Ring("BrassBead", Brass, 0, (6.29f, .88f), (6.40f, .92f), (6.42f, 1.04f), (6.36f, 1.10f));
         Ring("Porcelain", Ivory, 0, (6.27f, 1.02f), (6.44f, 1.07f), (6.52f, 1.18f), (6.51f, 1.31f),
-            (6.46f, 1.4f), (6.34f, 1.46f), (6.16f, 1.46f), (6.04f, 1.39f), (5.98f, 1.27f),
+            (6.46f, 1.4f), (6.34f, RimY), (6.16f, RimY), (6.04f, 1.39f), (5.98f, 1.27f),
             (5.98f, 1.14f), (6.02f, 1.00f));
-        Ring("Lining", "84d9d6", 0, (6.05f, 1.19f), (5.99f, 1.08f), (5.975f, .6f),
-            (5.955f, .2f), (5.88f, .04f), (5.73f, -.08f));
+        Ring("Lining", "84d9d6", 0, (6.02f, 1.00f), (5.98f, .64f), (5.955f, .2f),
+            (5.88f, .04f), (5.73f, -.08f), (5.6f, -.5f), (5.35f, -.9f), (4.75f, -1.18f),
+            (3.6f, -1.3f), (2.2f, BottomY), (0f, BottomY));
     }
 
     void Faucet()
     {
-        var basePoint = new Vector3(-2.58f, 1.45f, -5.68f);
+        var basePoint = new Vector3(-2.58f, RimY - .01f, -5.68f);
         var tilt = new Basis(Vector3.Up, .43f);
         Vector3 At(float x, float y, float z = 0) => basePoint + tilt * new Vector3(x, y, z);
         Post(Honey, At(0, .01f), .35f, .14f);
@@ -185,8 +214,8 @@ public partial class Bath : Node3D
 
     void Decor()
     {
-        // Opposite the tap, a little teak stool keeps the soap pumps above the back rim.
-        var seat = new Vector3(3.11f, .48f, -7.08f);
+        // The tray and its feet stay outside the radius of the porcelain.
+        var seat = new Vector3(3.18f, .48f, -7.29f);
         for (int i = 0; i < 3; i++)
         {
             var outwards = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 3);
@@ -232,7 +261,7 @@ public partial class Bath : Node3D
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
         }
-        Arc("MintWall", tile, (radius, -1.45f), (radius, 12));
+        Arc("MintWall", tile, (radius, -1.45f), (radius, 13));
         Arc("Skirting", Paint(Ivory), (14.35f, -1.45f), (14.35f, -1.12f), (14.42f, -1.04f), (radius, -1.02f));
         Arc("TileEdging", Paint("529b93"), (14.4f, -1.0f), (14.4f, -.91f), (radius, -.9f));
         Arc("Cornice", Paint(Ivory), (radius, 2.68f), (14.4f, 2.74f), (14.36f, 2.88f),

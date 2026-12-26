@@ -194,18 +194,45 @@ public partial class Table
             Expect(Game.Shuffles == 1 && toys.Count == 90, "shuffle");
             // Support removal: Godot keeps sleeping bodies asleep when the
             // body they rest on is freed, so Pick wakes the neighbours. Park
-            // the rest of the pile below the floor, put one toy to sleep on
-            // top of another, and verify it drops into the gap left behind.
-            var base_ = toys.OrderByDescending(t => t.Radius).First();
-            var top = toys.Where(t => t != base_ && t.Radius <= base_.Radius).OrderByDescending(t => t.Radius).First();
-            foreach (var t in toys.Where(t => t != top && t != base_)) { t.Freeze = true; t.Position = new(0, -30, 0); }
-            base_.Position = new(0, base_.Radius, 0);
-            top.Position = new(0, base_.Radius + top.Radius + .05f, 0);
-            base_.LinearVelocity = base_.AngularVelocity = Vector3.Zero;
-            top.LinearVelocity = top.AngularVelocity = Vector3.Zero;
-            await Frames(120);
-            top.Sleeping = base_.Sleeping = true;
-            Expect(top.Sleeping && base_.Sleeping, "pair held asleep");
+            // the pile, rest a small toy on a flat-roofed base, put the pair
+            // to sleep, and verify the resting toy drops into the gap left.
+            foreach (var t in toys) { t.Freeze = true; t.Position = new(0, -30, 0); t.LinearVelocity = t.AngularVelocity = Vector3.Zero; }
+            Toy base_ = null!, top = null!;
+            bool stacked = false;
+            (int Base, int Top)[] pairs = [(5, 7), (5, 2), (3, 7), (3, 2)];
+            foreach (var (baseKind, topKind) in pairs)
+            {
+                if (stacked) break;
+                base_ = toys.First(t => t.Kind == baseKind);
+                top = toys.First(t => t.Kind == topKind && t != base_);
+                base_.Freeze = top.Freeze = false;
+                base_.Sleeping = top.Sleeping = false;
+                base_.Rotation = Vector3.Zero;
+                base_.Position = new(0, base_.Radius, 0);
+                base_.LinearVelocity = base_.AngularVelocity = Vector3.Zero;
+                await Frames(45);
+                top.Rotation = Vector3.Zero;
+                top.Position = base_.Position + new Vector3(0, base_.Radius * .8f + .15f, 0);
+                top.LinearVelocity = top.AngularVelocity = Vector3.Zero;
+                await Frames(60);
+                float dy = top.Position.Y - base_.Position.Y;
+                float dxz = new Vector2(top.Position.X - base_.Position.X, top.Position.Z - base_.Position.Z).Length();
+                GD.Print($"probe k{baseKind}/{topKind}: baseY={base_.Position.Y:0.000} topY={top.Position.Y:0.000} dy={dy:0.000} dxz={dxz:0.000}");
+                stacked = dy > .25f && dxz < .5f;
+                if (!stacked)
+                {
+                    base_.Freeze = top.Freeze = true;
+                    base_.Sleeping = top.Sleeping = false;
+                    base_.Position = top.Position = new(0, -30, 0);
+                    base_.LinearVelocity = base_.AngularVelocity = top.LinearVelocity = top.AngularVelocity = Vector3.Zero;
+                    continue;
+                }
+                top.Sleeping = base_.Sleeping = true;
+                await Frames(20);
+                top.Sleeping = base_.Sleeping = true;
+                stacked = top.Sleeping && base_.Sleeping;
+            }
+            Expect(stacked, "stable sleeping pair");
             float rest = top.Position.Y;
             Pick(base_);
             await Frames(180);

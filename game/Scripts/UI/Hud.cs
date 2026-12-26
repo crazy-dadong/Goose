@@ -326,7 +326,7 @@ public partial class Hud : Node2D
             Label(i == 1 ? (enabled ? "∞" : counts[i] + "s") : counts[i].ToString(), x + 130, 1088, 21, Cream);
         }
         bool full = g.Slots.Count == 6;
-        string hint = full ? "只剩一格！凑齐三只或使用道具" : "拖动转视角  ·  长按穿透拾取";
+        string hint = full ? "只剩一格！凑齐三只或使用道具" : "点玩具捞起  ·  拖动转视角";
         Box(57, 1207, 606, 54, 27, full ? "af402aee" : "143e49dd", "ffffff77", 2);
         Label(hint, 360, 1234, 23, Cream);
     }

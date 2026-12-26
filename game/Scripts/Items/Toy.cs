@@ -10,15 +10,12 @@ public partial class Toy : RigidBody3D
     public float Radius { get; private set; }
     public MeshInstance3D Visual { get; private set; } = null!;
     MeshInstance3D shadow = null!;
-    Material ghostMaterial = null!;
     Material highlightMaterial = null!;
     static readonly Dictionary<int, Material> highlights = new();
-    bool ghost, highlight;
-    public bool IsGhost => ghost;
-    public void Setup(int kind, float radius, Dictionary<string, Mesh> shapes, Dictionary<int,ToyHull> hulls, Material ghost)
+    bool highlight;
+    public void Setup(int kind, float radius, Dictionary<string, Mesh> shapes, Dictionary<int,ToyHull> hulls)
     {
         Kind = kind;
-        ghostMaterial = ghost;
         Radius = radius;
         AngularDamp = 1.65f;
         LinearDamp = .54f;
@@ -62,14 +59,10 @@ public partial class Toy : RigidBody3D
         AddChild(shadow);
     }
 
-    public void SetGhost(bool ghost) { this.ghost = ghost; ApplyAppearance(); }
     public void SetHighlight(bool highlight) { this.highlight = highlight; ApplyAppearance(); }
     void ApplyAppearance()
     {
-        shadow.Visible = !ghost;
-        // Instance transparency is Forward+ only. Alpha materials also work on phones.
-        Visual.MaterialOverride = ghost ? ghostMaterial : highlight ? highlightMaterial : null;
-        Visual.CastShadow = ghost ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
+        Visual.MaterialOverride = highlight ? highlightMaterial : null;
     }
 
     public static Mesh Model(int kind, Dictionary<string, Mesh> shapes)

@@ -21,12 +21,6 @@ public partial class Table : Node3D
     readonly List<Toy> toys = new();
     readonly Dictionary<string, Mesh> shapes = new();
     readonly Dictionary<int, ToyHull> hulls = new();
-    readonly StandardMaterial3D ghostMaterial = new()
-    {
-        VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
-        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        AlbedoColor = new Color(1, 1, 1, .09f), Roughness = .5f
-    };
     readonly Random random = new();
     readonly ConfigFile settings = new();
     readonly Vector3 center = Vector3.Zero;
@@ -122,7 +116,7 @@ public partial class Table : Node3D
         var toy = new Toy { Position = center + offset, Rotation = new(
             -.2f + (random.NextSingle() - .5f) * 1.1f,
             (random.NextSingle() - .5f) * 4.1f, (random.NextSingle() - .5f) * 1.63f) };
-        toy.Setup(kind, SizeOf(kind), shapes, hulls, ghostMaterial);
+        toy.Setup(kind, SizeOf(kind), shapes, hulls);
         toy.Mass = Mathf.Pow(toy.Radius, 1.45f);
         toys.Add(toy);
         AddChild(toy);

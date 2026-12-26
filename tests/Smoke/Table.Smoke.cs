@@ -67,41 +67,6 @@ public partial class Table
             using var rim = surfaces[3].IntersectRay(new Vector3(.85f, 3, 0), Vector3.Down);
             Expect(hole.Count == 0 && rim.Count != 0, "ring opening is pick-through");
         }
-        async Task CheckPicking()
-        {
-            // Locate an actual overlap in the settled 90-toy scene. Freeze it
-            // so the same camera ray is tested before, during and after the press.
-            foreach (var t in toys) t.Freeze = true;
-            await Frames(2);
-            Toy? back = null, front = null;
-            Vector2 p = default;
-            foreach (var t in toys.Where(t => !Large(t)))
-            {
-                p = camera.UnprojectPosition(t.Position);
-                if (!InPlayArea(p)) continue;
-                front = FindToy(p);
-                if (front == null || !Large(front) || hits.Count < 2 || hits[1].toy != t) continue;
-                back = t;
-                break;
-            }
-            if (front == null || back == null) throw new InvalidOperationException("No overlap for penetration test");
-            using var press = new InputEventMouseButton { Position = p, ButtonIndex = MouseButton.Left, Pressed = true };
-            _Input(press);
-            await Frames(30);
-            Expect(front.IsGhost && highlighted == back, "long press shows hidden target");
-            Snapshot("peek");
-            press.Pressed = false;
-            _Input(press);
-            await Frames(13);
-            Expect(toys.Contains(front) && !toys.Contains(back) && Game.Slots.Count == 1 && Game.Slots[0] == back.Kind,
-                "pick only the hidden toy");
-            Expect(!front.IsGhost, "foreground restored");
-            Click(hud.BottomPoint(new(100,1130)));
-            foreach (var t in toys) t.Freeze = false;
-            await Frames(55);
-            Expect(toys.Count == 90 && Game.Slots.Count == 0, "undo after penetration");
-            GD.Print("Long press pick passed");
-        }
         try
         {
             var window = GetWindow();
@@ -152,7 +117,6 @@ public partial class Table
             Expect(yaw > 15 && pitch < 40 && toys.Count == 90, "drag changes perspective without picking");
             Snapshot("orbit");
             yaw = 0; pitch = DefaultPitch; AimCamera();
-            await CheckPicking();
             if (OS.GetCmdlineUserArgs().Contains("--preview")) { GetTree().Quit(); return; }
             Click(hud.TopPoint(new(610,80)));
             var time = Game.Time;

@@ -9,17 +9,13 @@ public partial class Table
 {
     const float DefaultPitch = 54;
     const float Distance = 22;
-    const float FirstPeek = .32f, NextPeek = .85f;
     readonly Dictionary<int, TriangleMesh> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
-    readonly HashSet<Toy> hidden = new();
-    readonly HashSet<Toy> occluders = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
-    float holdTime, yaw, pitch, idleTime;
+    float yaw, pitch, idleTime;
     Toy? highlighted;
     Toy? lit;
-    bool Large(Toy t) => Sizes[t.Kind] > .8f;
 
     void SetupView()
     {
@@ -97,7 +93,7 @@ public partial class Table
 
     // Each shared mesh has one spatial index. Transform the camera ray to the
     // instance's own coordinates so hits follow the actual outline and scale.
-    Toy? FindToy(Vector2 screen, int layer = 0)
+    Toy? FindToy(Vector2 screen)
     {
         hits.Clear();
         Vector3 origin = camera.ProjectRayOrigin(screen);
@@ -113,17 +109,14 @@ public partial class Table
             hits.Add((toy, (point - origin).Dot(ray)));
         }
         hits.Sort((a, b) => a.depth.CompareTo(b.depth));
-        return hits.Count == 0 ? null : hits[Math.Min(layer, hits.Count - 1)].toy;
+        return hits.Count == 0 ? null : hits[0].toy;
     }
 
     bool InPlayArea(Vector2 point) => hud.InPlayArea(point);
 
     void EndGesture()
     {
-        foreach (var toy in hidden) toy.SetGhost(false);
-        hidden.Clear();
         holding = rotating = false;
-        holdTime = 0;
         highlighted = null;
         SetLit(null);
     }
@@ -138,7 +131,7 @@ public partial class Table
         {
             pointer = move.Position;
             hovering = true;
-            if (holding && holdTime < FirstPeek && (rotating || pointer.DistanceTo(down) > 10))
+            if (holding && (rotating || pointer.DistanceTo(down) > 10))
             {
                 rotating = true;
                 yaw = Mathf.Clamp(yaw - move.Relative.X * .21f, -28, 28);
@@ -154,18 +147,14 @@ public partial class Table
             if (!InPlayArea(pointer)) return;
             down = pointer;
             holding = true;
-            holdTime = 0;
         }
         else if (holding)
         {
-            var toy = rotating || !InPlayArea(pointer) ? null :
-                PeekLayer > 0 && highlighted != null ? highlighted : FindToy(pointer, PeekLayer);
+            var toy = rotating || !InPlayArea(pointer) ? null : FindToy(pointer);
             EndGesture();
             if (toy != null) Pick(toy);
         }
     }
-
-    int PeekLayer => holdTime < FirstPeek ? 0 : 1 + (int)((holdTime - FirstPeek) / NextPeek);
 
     void UpdateView(float delta)
     {
@@ -177,24 +166,10 @@ public partial class Table
             return;
         }
         if (Mode != Screen.Play) return;
-        if (holding && !rotating) holdTime += delta;
         highlighted = null;
         if (!rotating && (holding || hovering) && InPlayArea(pointer) && pending < 0)
-            highlighted = FindToy(pointer, PeekLayer);
+            highlighted = FindToy(pointer);
         SetLit(highlighted);
-        if (PeekLayer > 0)
-        {
-            occluders.Clear();
-            for (int i = 0; highlighted != null && i < hits.Count && hits[i].toy != highlighted; i++)
-            {
-                var toy = hits[i].toy;
-                occluders.Add(toy);
-                if (hidden.Add(toy)) toy.SetGhost(true);
-            }
-            foreach (var toy in hidden)
-                if (!occluders.Contains(toy)) toy.SetGhost(false);
-            hidden.IntersectWith(occluders);
-        }
     }
 
     // Point the emissive highlight at the toy the pointer would pick.

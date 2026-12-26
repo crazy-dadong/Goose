@@ -192,6 +192,24 @@ public partial class Table
             Click(hud.BottomPoint(new(600,1130)));
             await Frames(30);
             Expect(Game.Shuffles == 1 && toys.Count == 90, "shuffle");
+            // Support removal: Godot keeps sleeping bodies asleep when the
+            // body they rest on is freed, so Pick wakes the neighbours. Park
+            // the rest of the pile below the floor, put one toy to sleep on
+            // top of another, and verify it drops into the gap left behind.
+            var base_ = toys.OrderByDescending(t => t.Radius).First();
+            var top = toys.Where(t => t != base_ && t.Radius <= base_.Radius).OrderByDescending(t => t.Radius).First();
+            foreach (var t in toys.Where(t => t != top && t != base_)) { t.Freeze = true; t.Position = new(0, -30, 0); }
+            base_.Position = new(0, base_.Radius, 0);
+            top.Position = new(0, base_.Radius + top.Radius + .05f, 0);
+            base_.LinearVelocity = base_.AngularVelocity = Vector3.Zero;
+            top.LinearVelocity = top.AngularVelocity = Vector3.Zero;
+            await Frames(120);
+            top.Sleeping = base_.Sleeping = true;
+            Expect(top.Sleeping && base_.Sleeping, "pair held asleep");
+            float rest = top.Position.Y;
+            Pick(base_);
+            await Frames(180);
+            Expect(top.Position.Y < rest - .3f, "resting toy drops into the gap");
             Start(0);
             for (int stage = 0; stage < Level.All.Length; stage++)
             {

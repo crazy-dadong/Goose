@@ -13,13 +13,13 @@ public partial class Table
     const float FirstPeek = .32f, NextPeek = .85f;
     readonly Dictionary<int, TriangleMesh> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
-    readonly Node2D focus = new();
     readonly HashSet<Toy> hidden = new();
     readonly HashSet<Toy> occluders = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
     float holdTime, yaw, pitch, idleTime;
     Toy? highlighted;
+    Toy? lit;
     bool Large(Toy t) => Sizes[t.Kind] > .8f;
 
     void SetupView()
@@ -66,8 +66,6 @@ public partial class Table
             RotationDegrees = new(-28, 143, 0), LightColor = new Color("d1fbff"),
             LightEnergy = .38f, LightSpecular = .75f
         });
-        AddChild(focus);
-        focus.Draw += DrawFocus;
     }
 
     void ResetView()
@@ -138,7 +136,7 @@ public partial class Table
         holding = rotating = false;
         holdTime = 0;
         highlighted = null;
-        focus.QueueRedraw();
+        SetLit(null);
     }
 
     void HandlePointer(InputEvent e)
@@ -195,6 +193,7 @@ public partial class Table
         highlighted = null;
         if (!rotating && (holding || hovering) && InPlayArea(pointer) && pending < 0)
             highlighted = FindToy(pointer, PeekLayer);
+        SetLit(highlighted);
         if (PeekLayer > 0)
         {
             occluders.Clear();
@@ -208,41 +207,15 @@ public partial class Table
                 if (!occluders.Contains(toy)) toy.SetGhost(false);
             hidden.IntersectWith(occluders);
         }
-        focus.QueueRedraw();
     }
 
-    void DrawFocus()
+    // Point the emissive highlight at the toy the pointer would pick.
+    void SetLit(Toy? toy)
     {
-        if (highlighted == null || Mode != Screen.Play) return;
-        var p = highlighted.Position;
-        Vector2 screen = camera.UnprojectPosition(p);
-        float r = screen.DistanceTo(camera.UnprojectPosition(p + camera.GlobalBasis.X * highlighted.Radius)) + 4;
-        bool peek = PeekLayer > 0 || Xray;
-        for (int i = 0; i < 4; i++)
-        {
-            float start = Mathf.Pi * (.5f * i + .15f);
-            focus.DrawArc(screen, r + 1, start, start + .62f, 15, new Color("17434f99"), 6, true);
-            focus.DrawArc(screen, r, start, start + .62f, 15, new Color(peek ? "fff279" : "ffffff"), 4, true);
-        }
-        if (holding && holdTime > 0 && hits.Count > 1 && PeekLayer < hits.Count - 1)
-        {
-            float progress = PeekLayer == 0 ? holdTime / FirstPeek : (holdTime - FirstPeek) % NextPeek / NextPeek;
-            focus.DrawArc(screen, r, -Mathf.Pi / 2, progress * Mathf.Tau - Mathf.Pi / 2, 64, new Color("ffe345"), 5, true);
-        }
-        if (PeekLayer > 0)
-        {
-            // A portrait beside the finger lets the player confirm a buried toy
-            // even if only a sliver of the actual mesh is unobstructed.
-            var centerPoint = hud.ModalPoint(new(360, 640));
-            var bubble = pointer + new Vector2(pointer.X > centerPoint.X ? -111 : 111,
-                pointer.Y < centerPoint.Y ? 90 : -90);
-            focus.DrawLine(pointer, bubble, new Color("17434faa"), 6, true);
-            focus.DrawLine(pointer, bubble, new Color("fff279"), 3, true);
-            focus.DrawCircle(bubble, 51, new Color("17434f"), true, -1, true);
-            focus.DrawCircle(bubble, 47, new Color("fff279"), true, -1, true);
-            focus.DrawCircle(bubble, 42, new Color("fff9ea"), true, -1, true);
-            hud.DrawPortrait(focus, highlighted.Kind, bubble, 42);
-        }
+        if (lit == toy) return;
+        lit?.SetHighlight(false);
+        lit = toy;
+        lit?.SetHighlight(true);
     }
 
 }

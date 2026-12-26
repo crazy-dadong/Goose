@@ -84,6 +84,7 @@ public partial class Table : Node3D
 
     void Fill(int[] deck)
     {
+        SetLit(null);
         foreach (var toy in toys) { RemoveChild(toy); toy.QueueFree(); }
         toys.Clear();
         // Drop small pieces first, mixing the sizes within each wave. Loading
@@ -179,6 +180,11 @@ public partial class Table : Node3D
         hud.Fly(pending, camera.UnprojectPosition(hit.Position), Game.Slots.Count);
         toys.Remove(hit);
         hit.QueueFree();
+        // Godot leaves sleeping bodies asleep when the body they rest on is
+        // freed, so wake the neighbours to let the pile settle into the gap.
+        foreach (var toy in toys)
+            if ((toy.Position - hit.Position).Length() < (toy.Radius + hit.Radius) * 1.4f)
+                toy.Sleeping = false;
         if (Xray && !toys.Any(t => !Large(t))) ToggleXray();
         Tone(440 + Game.Slots.Count * 49);
     }

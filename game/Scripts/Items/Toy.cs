@@ -11,7 +11,10 @@ public partial class Toy : RigidBody3D
     public MeshInstance3D Visual { get; private set; } = null!;
     MeshInstance3D shadow = null!;
     Material ghostMaterial = null!;
-    public bool IsGhost => Visual.MaterialOverride != null;
+    Material highlightMaterial = null!;
+    static readonly Dictionary<int, Material> highlights = new();
+    bool ghost, highlight;
+    public bool IsGhost => ghost;
     public void Setup(int kind, float radius, Dictionary<string, Mesh> shapes, Dictionary<int,ToyHull> hulls, Material ghost)
     {
         Kind = kind;
@@ -27,6 +30,18 @@ public partial class Toy : RigidBody3D
             Mesh = Model(kind, shapes),
             Scale = Vector3.One * radius
         };
+        if (!highlights.TryGetValue(kind, out var found))
+        {
+            // One emissive clone per species; the highlighted toy glows while
+            // the shared base material stays untouched.
+            var clone = (StandardMaterial3D)(Visual.Mesh.SurfaceGetMaterial(0) as StandardMaterial3D)!.Duplicate();
+            clone.EmissionEnabled = true;
+            clone.Emission = new Color("fff279");
+            clone.EmissionEnergyMultiplier = .85f;
+            highlights.Add(kind, clone);
+            found = clone;
+        }
+        highlightMaterial = found;
         AddChild(Visual);
         if (!hulls.TryGetValue(kind, out var hull))
             hulls.Add(kind, hull = new ToyHull(Visual.Mesh, kind, radius));
@@ -47,11 +62,13 @@ public partial class Toy : RigidBody3D
         AddChild(shadow);
     }
 
-    public void SetGhost(bool ghost)
+    public void SetGhost(bool ghost) { this.ghost = ghost; ApplyAppearance(); }
+    public void SetHighlight(bool highlight) { this.highlight = highlight; ApplyAppearance(); }
+    void ApplyAppearance()
     {
         shadow.Visible = !ghost;
         // Instance transparency is Forward+ only. Alpha materials also work on phones.
-        Visual.MaterialOverride = ghost ? ghostMaterial : null;
+        Visual.MaterialOverride = ghost ? ghostMaterial : highlight ? highlightMaterial : null;
         Visual.CastShadow = ghost ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
     }
 

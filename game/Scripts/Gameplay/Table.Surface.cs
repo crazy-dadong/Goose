@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Collections.Generic;
 using Godot;
 using Goose.Items;
 
@@ -5,82 +7,155 @@ namespace Goose.Gameplay;
 
 public partial class Table
 {
-    const float RiseDuration = .48f;
-    float gathering;
+    readonly record struct Lift(Toy Toy, Vector2 Point, float StartY, float EndY, float Duration, float Reach);
+    readonly List<Lift> rising = new();
+
+    void FillPile(int[] deck)
+    {
+        // Sample a low landing site on the current pile. This is a placement
+        // bias only: after placement the toys are free to roll outwards.
+        var submerged = new List<Toy>();
+        var placed = new List<(Vector3 pos, float radius, float top)>(deck.Length);
+        // Some small pieces start below the big ones. Their tips can be
+        // spotted between the layers even while their centres are hidden.
+        var order = deck.OrderBy(k => random.NextSingle() - Sizes[k] * .45f);
+        int baseCount = deck.Length >= 30 ? deck.Length * 2 / 3 : deck.Length;
+        foreach (int kind in order)
+        {
+            var toy = CreateToy(kind);
+            if (placed.Count + submerged.Count >= baseCount && Sizes[kind] <= .8f)
+            {
+                submerged.Add(toy);
+                continue;
+            }
+            var (bottom, top, reach) = hulls[kind].Extents(toy.Basis);
+            float radius = (toy.Radius + reach) * .44f;
+            float score = float.PositiveInfinity;
+            var best = Vector3.Zero;
+            float rotation = random.NextSingle() * Mathf.Tau;
+            for (int i = 0; i < 72; i++)
+            {
+                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * (5.86f - reach);
+                var p = Vector3.Right.Rotated(Vector3.Up, rotation + i * 2.39996f) * distance;
+                float y = SupportY + bottom + .035f;
+                foreach (var other in placed)
+                {
+                    float gap = radius + other.radius;
+                    float x = p.X - other.pos.X, z = p.Z - other.pos.Z;
+                    float overlap = gap * gap - x * x - z * z;
+                    if (overlap <= 0) continue;
+                    y = Mathf.Max(y, other.pos.Y + (bottom + other.top) * Mathf.Sqrt(overlap) / gap);
+                }
+                // Start inside the play area instead of dropping the last
+                // layer from behind the HUD. It will press up from below.
+                if (y + top > 8.4f - distance * .42f) continue;
+                float rank = y + .52f * distance + random.NextSingle() * .14f;
+                if (rank >= score) continue;
+                score = rank;
+                best = new Vector3(p.X, y, p.Z);
+            }
+            if (float.IsPositiveInfinity(score))
+            {
+                submerged.Add(toy);
+                continue;
+            }
+            placed.Add((best, radius, top));
+            Place(toy, best);
+        }
+        QueueLifts(submerged, .075f);
+    }
 
     void Surface(int[] batch)
     {
-        for (int i = 0; i < batch.Length; i++)
-        {
-            int kind = batch[i];
-            float radius = SizeOf(kind);
-            var best = Vector3.Zero;
-            float clearance = float.NegativeInfinity;
-            // Emerge in a gap, preferably near the outside of the remaining mound.
-            for (int j = 0; j < 36; j++)
-            {
-                float angle = (j + random.NextSingle()) * Mathf.Tau / 36;
-                float distance = (5.83f - radius * 1.18f) * (.6f + .4f * random.NextSingle());
-                var point = Vector3.Right.Rotated(Vector3.Up, angle) * distance;
-                float space = 6 - distance;
-                foreach (var other in toys)
-                {
-                    var off = other.Position - point;
-                    off.Y = 0;
-                    space = Mathf.Min(space, off.Length() - other.Radius);
-                }
-                if (space <= clearance) continue;
-                clearance = space;
-                best = point;
-            }
-            best.Y = Bath.WaterY - radius * 1.6f;
-            Spawn(kind, best, RiseDuration + i * .085f);
-        }
+        if (batch.Length != 0) QueueLifts(batch.Select(CreateToy).ToList(), .14f);
     }
 
-    void Rise(Toy toy, float dt)
+    void QueueLifts(List<Toy> batch, float spacing)
     {
-        toy.RiseTime = Mathf.Max(0, toy.RiseTime - dt);
-        if (toy.RiseTime > RiseDuration) return;
-        var p = toy.Position;
-        float t = 1 - toy.RiseTime / RiseDuration;
-        float y = Mathf.Lerp(Bath.WaterY - toy.Radius * 1.6f, SupportY + 1.18f * toy.Radius,
-            Mathf.SmoothStep(0, 1, t));
-        if (p.Y < Bath.WaterY && y >= Bath.WaterY) bath.Ripple(p);
-        p.Y = y;
-        toy.Position = p;
-        toy.Visible = true;
-        if (toy.RiseTime > 0) return;
-
-        // Only hand the toy to physics once it is clear of the support plane.
-        toy.CollisionMask = toy.CollisionLayer = 1;
-        toy.Freeze = false;
-        toy.Sleeping = false;
-        toy.LinearVelocity = new Vector3(-p.X * .75f, 2.4f, -p.Z * .75f);
-        toy.AngularVelocity = new Vector3(p.Z, 0, -p.X) * .4f;
+        if (batch.Count == 0) return;
+        // Snapshot just the lower layer. Avoid querying live node transforms
+        // in the placement loop and leave space for simultaneous lifts.
+        var lower = new List<(Vector2 pos, float radius)>();
+        foreach (var other in toys)
+        {
+            var p = other.Position;
+            if (other.RiseTime == 0 && p.Y < SupportY + 1.65f * other.Radius)
+                lower.Add((new Vector2(p.X, p.Z), other.Radius));
+        }
+        float delay = 0;
+        // Give the broadest shapes first choice of lanes around the rim.
+        float turn = random.NextSingle() * Mathf.Tau;
+        foreach (var (toy, bounds) in batch.Select(t => (t, extents: hulls[t.Kind].Extents(t.Basis)))
+                     .OrderByDescending(x => x.extents.reach))
+        {
+            var (bottom, top, reach) = bounds;
+            float score = float.NegativeInfinity;
+            var best = Vector2.Zero;
+            float start = delay;
+            float angle = random.NextSingle() * Mathf.Tau;
+            for (int i = 0; i < 70; i++)
+            {
+                float distance = (5.8f - reach) * (i < 64 ? Mathf.Sqrt((i + random.NextSingle()) / 64) : 1);
+                var point = Vector2.Right.Rotated(i < 64 ? angle + i * 2.39996f : turn + (i - 64) * Mathf.Tau / 6) * distance;
+                float gap = 5.9f - distance;
+                foreach (var other in lower)
+                    gap = Mathf.Min(gap, point.DistanceTo(other.pos) - other.radius);
+                // For overlapping paths wait until the preceding lift becomes
+                // dynamic. Kinematic bodies cannot yield to one another.
+                float earliest = delay;
+                foreach (var lift in rising)
+                    if (point.DistanceSquaredTo(lift.Point) < Mathf.Pow(lift.Reach + reach, 2))
+                        earliest = Mathf.Max(earliest, lift.Toy.RiseTime + .04f);
+                float rank = gap + .28f * distance - (earliest - delay) * 8;
+                if (rank <= score) continue;
+                score = rank;
+                best = point;
+                start = earliest;
+            }
+            float from = SupportY - top - .08f;
+            float to = SupportY + bottom + .035f;
+            float duration = .5f + .23f * (to - from);
+            toy.FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic;
+            toy.Freeze = true;
+            toy.CollisionLayer = toy.CollisionMask = 0;
+            toy.RiseTime = duration + start;
+            toy.Visible = false;
+            Place(toy, new Vector3(best.X, from, best.Y));
+            rising.Add(new Lift(toy, best, from, to, duration, reach));
+            delay += spacing;
+        }
     }
 
     public override void _PhysicsProcess(double delta)
     {
         if (Mode is Screen.Pause or Screen.Result) return;
-        if (gathering <= 0) return;
-        gathering -= (float)delta;
-        // The late stages have fewer, lighter toys. A stronger pulse pushes
-        // the outer layer underneath the centre before the current fades.
-        float current = (5.6f + Stage * 2.0f) * Mathf.Clamp(gathering * 2, 0, 1);
-        foreach (var toy in toys)
+        for (int i = rising.Count - 1; i >= 0; i--)
         {
-            if (toy.RiseTime > 0)
+            var lift = rising[i];
+            var toy = lift.Toy;
+            toy.RiseTime = Mathf.Max(0, toy.RiseTime - (float)delta);
+            if (toy.RiseTime > lift.Duration) continue;
+            if (!toy.Visible)
             {
-                Rise(toy, (float)delta);
-                continue;
+                // Start below every supported toy, before first contact.
+                toy.CollisionLayer = toy.CollisionMask = ToyLayer;
+                toy.Visible = true;
             }
-            // A brief inward current crowds toys toward the middle. Once it
-            // subsides, unforced bodies can sleep instead of simulating forever.
-            var radial = toy.Position;
-            radial.Y = 0;
-            if (!toy.Sleeping && radial.LengthSquared() > 1.5f)
-                toy.ApplyCentralForce(-radial * (toy.Mass * current));
+            float t = 1 - toy.RiseTime / lift.Duration;
+            var p = toy.Position;
+            float y = Mathf.Lerp(lift.StartY, lift.EndY, Mathf.SmoothStep(0, 1, t));
+            if (p.Y < Bath.WaterY && y >= Bath.WaterY) bath.Ripple(p);
+            p.Y = y;
+            toy.Position = p;
+            if (toy.RiseTime > 0) continue;
+
+            // The easing curve ends at rest. Keep the contacts established
+            // during the lift and let gravity take over without an impulse.
+            toy.CollisionMask = ToyLayer | SupportLayer;
+            toy.Freeze = false;
+            toy.Sleeping = false;
+            toy.LinearVelocity = toy.AngularVelocity = Vector3.Zero;
+            rising.RemoveAt(i);
         }
     }
 }

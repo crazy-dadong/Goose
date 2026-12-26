@@ -34,7 +34,7 @@ public partial class Table
             using var img = GetViewport().GetTexture().GetImage();
             img.SavePng(ProjectSettings.GlobalizePath($"res://../work/{name}.png"));
         }
-        Vector2? Target(Toy toy)
+        Vector2? Target(Toy toy, int required = 1)
         {
             // Aim at the float tube instead of its empty center. Other models
             // have solid centers, except when another toy is in front of them.
@@ -47,7 +47,7 @@ public partial class Table
                     : (i switch { 1 => Vector3.Up, 2 => Vector3.Down, 3 => Vector3.Right,
                         4 => Vector3.Left, 5 => Vector3.Forward, 6 => Vector3.Back, _ => Vector3.Zero }) * .5f;
                 var p = camera.UnprojectPosition(toy.Visual.ToGlobal(local));
-                if (InPlayArea(p) && FindToy(p) == toy) return p;
+                if (InPlayArea(p) && FindToy(p) == toy && --required == 0) return p;
             }
             return null;
         }
@@ -62,6 +62,70 @@ public partial class Table
                 waited += 10;
             }
         }
+        async Task WaitForWave()
+        {
+            float wait = toys.Max(t => t.RiseTime);
+            if (wait > 3.5f)
+                GD.Print($"Long queue: {wait:F2} seconds {string.Join(", ", rising.Select(l => $"k{l.Toy.Kind} {l.Reach:F1}r {l.Toy.RiseTime:F2}s"))}");
+            int budget = (int)Math.Ceiling(wait * 60) + 6;
+            for (int i = 0; i < budget && rising.Count > 0; i += 6) await Frames(6);
+            Expect(rising.Count == 0 && toys.All(t => t.RiseTime == 0 && t.Visible && !t.Freeze),
+                $"whole wave surfaced (stage {Stage+1}, {Mode}, {wait:F2}s budget, {rising.Count} left)");
+        }
+        // Collect raw timings outside of the auto-player. Fixed-timestep
+        // desktop samples are useful for comparisons, not a phone FPS estimate.
+        async Task ProfilePile()
+        {
+            async Task Sample(string label, int count)
+            {
+                var costs = new double[count];
+                var initial = toys.Select(t => t.Position).ToArray();
+                var last = initial.ToArray();
+                float maxStep = 0, maxLift = 0;
+                int awake = 0;
+                for (int frame = 0; frame < count; frame++)
+                {
+                    ulong then = Time.GetTicksUsec();
+                    await Frames(1);
+                    costs[frame] = (Time.GetTicksUsec() - then) / 1000.0;
+                    for (int i = 0; i < toys.Count; i++)
+                    {
+                        var p = toys[i].Position;
+                        float step = last[i].DistanceTo(p);
+                        if (step > .24f && step > maxStep)
+                            GD.Print($"jump frame {frame}, index {i} kind {toys[i].Kind} time {toys[i].RiseTime:F2} position {last[i]} -> {p} velocity {toys[i].LinearVelocity}");
+                        maxStep = Math.Max(maxStep, step);
+                        last[i] = p;
+                        if (i < toys.Count - 6) maxLift = Math.Max(maxLift, p.Y - initial[i].Y);
+                    }
+                    awake += toys.Count(t => !t.Sleeping && !t.Freeze);
+                }
+                Array.Sort(costs);
+                GD.Print($"{label}: awake {awake / (float)count:F1}, last {toys.Count(t => !t.Sleeping)}, frame p50/p95 {costs[count/2]:F2}/{costs[count*95/100]:F2} ms, max step {maxStep:F3}, neighbour lift {maxLift:F2}, draw calls {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)}");
+                Expect(maxStep < .36f, "no teleport on contact or handoff");
+            }
+
+            GD.Print($"3D physics: {ProjectSettings.GetSetting("physics/3d/physics_engine")}");
+            await Frames(180);
+            await Sample("rest", 120);
+            for (int trial = 0; trial < 3; trial++)
+            {
+                var six = toys.OrderByDescending(t => t.Position.Y).Take(6).ToArray();
+                var sixKinds = six.Select(t => t.Kind).ToArray();
+                foreach (var t in six) { toys.Remove(t); t.QueueFree(); }
+                foreach (var t in toys) t.Sleeping = false;
+                await Frames(150);
+                var before = Time.GetTicksUsec();
+                Surface(sixKinds);
+                GD.Print($"prepare wave: {(Time.GetTicksUsec() - before) / 1000.0:F2} ms");
+                int frames = (int)Math.Ceiling(toys.Max(t => t.RiseTime) * 60) + 25;
+                await Sample("lift", frames);
+                Expect(rising.Count == 0, "wave finished");
+                await Frames(180);
+            }
+            await Sample("settled", 120);
+        }
+
         void CheckPile()
         {
             int maxDepth = 0, overlaps = 0, loaded = 0;
@@ -69,13 +133,24 @@ public partial class Table
                 for (int x = -5; x <= 5; x++)
                 {
                     var screen = camera.UnprojectPosition(new Vector3(x * .85f, 1.5f, y * .85f));
-                    if (!InPlayArea(screen) || FindToy(screen) == null) continue;
+                    if (!InPlayArea(screen)) continue;
+                    var front = FindToy(screen, collectHits: true);
+                    if (front == null) continue;
                     loaded++;
                     maxDepth = Math.Max(maxDepth, hits.Count);
                     if (hits.Count >= 2) overlaps++;
+                    Expect(FindToy(screen) == front, "closest visible triangle wins");
                 }
-            GD.Print($"Pile rays: {overlaps}/{loaded} multi-hit; max depth {maxDepth}");
-            Expect(loaded > 0 && loaded < 121, "both toys and water visible");
+            int water = 0;
+            for (int i = 0; i < 64; i++)
+            {
+                var p = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 64) * 5.7f + Vector3.Up * Bath.WaterY;
+                var screen = camera.UnprojectPosition(p);
+                if (InPlayArea(screen) && FindToy(screen) == null) water++;
+            }
+            GD.Print($"Pile: {toys.Count} toys, {toys.Count(t => Target(t, 4) != null)} with >=4 exposed probes, {toys.Count(t => Target(t) != null)} with >=1, {overlaps}/{loaded} multi-hit, depth {maxDepth}, water {water}/64, peak {toys.Max(t => t.Position.Y):F2}");
+            Expect(loaded > 0 && water > 0, "both toys and water visible");
+            if (supply.Limit >= 36) Expect(overlaps > 0 && maxDepth >= 2, "multiple toy layers");
             Expect(toys.Count(t => t.Basis.Y.Y < .75f) >= 2, "toy orientations vary");
             using var ring = new TriangleMesh(); ring.CreateFromFaces(Toy.Model(3,shapes).GetFaces());
             using var hole = ring.IntersectRay(Vector3.Up * 3, Vector3.Down);
@@ -115,10 +190,20 @@ public partial class Table
                 }
             }
             Click(hud.BottomPoint(new(360,1174)));
-            await Frames(145);
-            Expect(Stage == 2 && toys.Count == 12 && Underwater == 78, "level selection");
+            await Frames(3);
+            GD.Print($"Initial peak {toys.Max(t => t.Position.Y):F2}, {rising.Count} surfacing by {toys.Max(t => t.RiseTime):F2}s");
+            Snapshot("opening");
+            await Frames(142);
+            await WaitForWave();
+            Expect(Stage == 2 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "level selection");
             CheckPile();
             Snapshot("stage3");
+            if (OS.GetCmdlineUserArgs().Contains("--pile-profile"))
+            {
+                await ProfilePile();
+                GetTree().Quit();
+                return;
+            }
             using (var button = new InputEventMouseButton { Position = new(380,500), ButtonIndex = MouseButton.Left, Pressed = true })
             {
                 _Input(button);
@@ -129,7 +214,7 @@ public partial class Table
                 _Input(button);
             }
             await Frames(10);
-            Expect(yaw > 15 && pitch <= 43 && toys.Count == 12 && Underwater == 78, "drag changes perspective without picking");
+            Expect(yaw > 15 && pitch <= 43 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "drag changes perspective without picking");
             Snapshot("orbit");
             yaw = 0; pitch = DefaultPitch; AimCamera();
             if (OS.GetCmdlineUserArgs().Contains("--preview")) { GetTree().Quit(); return; }
@@ -149,22 +234,22 @@ public partial class Table
             Snapshot("highlight");
             Click(pos);
             await Frames(16);
-            Expect(Game.Slots.Count == 1 && toys.Count == 11 && Underwater == 78, "pickup");
+            Expect(Game.Slots.Count == 1 && toys.Count == supply.Limit - 1 && Underwater == LevelInfo.Sets * 3 - supply.Limit, "pickup");
             Click(hud.BottomPoint(new(100,1130)));
             await Frames(5);
-            Expect(Game.Slots.Count == 0 && toys.Count == 12 && Underwater == 78, "undo");
-            var rising = toys.Single(t => t.RiseTime > 0);
-            Expect(FindToy(camera.UnprojectPosition(rising.Position)) != rising, "can't pick below water");
+            Expect(Game.Slots.Count == 0 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "undo");
+            var returnedToy = toys.Single(t => t.RiseTime > 0);
+            Expect(FindToy(camera.UnprojectPosition(returnedToy.Position)) != returnedToy, "can't pick below water");
             Pause(true);
-            float before = rising.RiseTime;
+            float before = returnedToy.RiseTime;
             await Frames(5);
-            Expect(before == rising.RiseTime && rising.Freeze, "freeze emergence during pause");
+            Expect(before == returnedToy.RiseTime && returnedToy.Freeze, "freeze emergence during pause");
             Pause(false);
-            await Frames(40);
-            Expect(rising.RiseTime == 0 && !rising.Freeze && rising.Visible, "finish surfacing");
+            await Frames(100);
+            Expect(returnedToy.RiseTime == 0 && !returnedToy.Freeze && returnedToy.Visible, "finish surfacing");
             Click(hud.BottomPoint(new(600,1130)));
             await Frames(30);
-            Expect(Game.Shuffles == 1 && toys.Count == 12 && Underwater == 78, "shuffle");
+            Expect(Game.Shuffles == 1 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "shuffle");
             // Support removal: Godot keeps sleeping bodies asleep when the
             // body they rest on is freed, so Pick wakes the neighbours. Park
             // the pile, rest a small toy on a flat-roofed base, put the pair
@@ -240,10 +325,9 @@ public partial class Table
                             waves++;
                             int added = reserve - Underwater;
                             Expect(added <= 6 && toys.Count(t => t.RiseTime > 0) == added, "wave starts underwater");
-                            await Frames(22);
+                            await Frames(61);
                             if (stage == 2 && waves == 1) Snapshot("surfacing");
-                            await Frames(60);
-                            Expect(toys.All(t => t.RiseTime == 0 && t.Visible), "whole wave surfaced");
+                            await WaitForWave();
                         }
                         if (stage == 0 && i == 1) Snapshot("playing");
                         continue;
@@ -270,7 +354,7 @@ public partial class Table
                 Click(hud.ModalPoint(new(360,660)));
             }
             await Frames(5);
-            Expect(Stage == 2 && toys.Count == 12 && Underwater == 78, "replay");
+            Expect(Stage == 2 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "replay");
             Game.Tick(999);
             await Frames(5);
             Expect(Mode == Screen.Result && Game.State == Outcome.Timeout, "timeout");

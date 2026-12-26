@@ -9,6 +9,7 @@ public partial class Toy : RigidBody3D
     public int Kind { get; private set; }
     public float Radius { get; private set; }
     public float RiseTime { get; set; }
+    static readonly PhysicsMaterial rubber = new() { Friction = .55f, Bounce = 0 };
     public MeshInstance3D Visual { get; private set; } = null!;
     MeshInstance3D shadow = null!;
     Material highlightMaterial = null!;
@@ -18,10 +19,10 @@ public partial class Toy : RigidBody3D
     {
         Kind = kind;
         Radius = radius;
-        AngularDamp = 1.65f;
-        LinearDamp = .54f;
-        GravityScale = 2.5f;
-        PhysicsMaterialOverride = new PhysicsMaterial { Friction = .55f, Bounce = .045f };
+        AngularDamp = 2.5f;
+        LinearDamp = 1.12f;
+        GravityScale = 1.45f;
+        PhysicsMaterialOverride = rubber;
 
         Visual = new MeshInstance3D
         {

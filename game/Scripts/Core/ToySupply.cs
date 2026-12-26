@@ -7,6 +7,7 @@ namespace Goose.Core;
 // Submerged stock is just a histogram. Unreleased toys have no scene nodes.
 public sealed class ToySupply
 {
+    const int WaveSize = 6;
     readonly Random random;
     readonly int[] stock;
     public int Remaining { get; private set; }
@@ -15,17 +16,20 @@ public sealed class ToySupply
     public ToySupply(Level level, Random random)
     {
         this.random = random;
-        Limit = level.Kinds <= 5 ? 18 : level.Kinds <= 7 ? 15 : 12;
         stock = new int[level.Kinds];
         Remaining = level.Sets * 3;
-        for (int i = 0; i < level.Sets; i++) stock[i % level.Kinds] += 3;
+        // At least two clears must fit between waves. Preserve odd cap values
+        // exactly, allowing the final wave to contain just one or two toys.
+        Limit = Math.Min(Remaining, Math.Max(WaveSize, level.SurfaceLimit));
+        for (int k = 0; k < stock.Length; k++)
+            stock[k] = 3 * (level.Sets / level.Kinds + (k < level.Sets % level.Kinds ? 1 : 0));
     }
 
     public int[] Refill(IReadOnlyList<int> surface, IReadOnlyList<int> slots)
     {
         // Reserve space for returned pieces, including when undo follows a refill.
         int room = Limit - surface.Count - slots.Count;
-        if (room < 6 || Remaining == 0) return [];
+        if (Remaining == 0 || room < Math.Min(Limit, WaveSize)) return [];
         return DrawBatch(surface, slots, Math.Min(Remaining, room));
     }
 
@@ -54,7 +58,7 @@ public sealed class ToySupply
         }
         // A wave lasts for two clears. First complete outstanding partial sets,
         // then mix other shapes into the pile so uncovering them still matters.
-        while (index < count && exposed.Sum(n => n / 3) < 2)
+        while (index < count && exposed.Sum(n => n / 3) < WaveSize / 3)
         {
             int best = -1;
             float score = float.NegativeInfinity;

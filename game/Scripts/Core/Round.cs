@@ -4,12 +4,14 @@ using System.Linq;
 
 namespace Goose.Core;
 
-public record Level(string Name, int Kinds, int Sets, int Seconds)
+public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 48)
 {
+    // SurfaceLimit includes buried and rising toys, plus space to return the tray.
+    // The camera and the geometry determine which parts of the pile are pickable.
     public static readonly Level[] All = [
-        new("初夏池塘", 5, 10, 150),
-        new("荷叶派对", 7, 18, 180),
-        new("满月温泉", 9, 30, 210)
+        new("初夏池塘", 5, 10, 150, SurfaceLimit: 24),
+        new("荷叶派对", 7, 18, 180, SurfaceLimit: 36),
+        new("满月温泉", 9, 30, 210, SurfaceLimit: 48)
     ];
 
     public int[] Deal(Random random)

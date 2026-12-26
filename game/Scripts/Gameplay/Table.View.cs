@@ -9,7 +9,7 @@ public partial class Table
 {
     const float DefaultPitch = 55;
     const float Distance = 22;
-    readonly Dictionary<int, TriangleMesh> surfaces = new();
+    readonly Dictionary<int, (TriangleMesh mesh, float radiusSquared)> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
@@ -20,6 +20,7 @@ public partial class Table
 
     void SetupView()
     {
+        bool mobile = RenderingServer.GetCurrentRenderingMethod() == "mobile";
         camera.Projection = Camera3D.ProjectionType.Perspective;
         camera.Fov = 63.5f;
         camera.Near = .25f;
@@ -55,7 +56,10 @@ public partial class Table
             ShadowEnabled = true, ShadowOpacity = .94f,
             LightAngularDistance = .9f, ShadowBlur = 1f,
             ShadowBias = .02f, ShadowNormalBias = .65f,
-            DirectionalShadowMaxDistance = 39
+            // The whole play area fits a single shadow map at phone resolution.
+            DirectionalShadowMode = mobile ? DirectionalLight3D.ShadowMode.Orthogonal :
+                DirectionalLight3D.ShadowMode.Parallel4Splits,
+            DirectionalShadowMaxDistance = mobile ? 33 : 39
         });
         AddChild(new DirectionalLight3D
         {
@@ -77,8 +81,10 @@ public partial class Table
     {
         float a = Mathf.DegToRad(pitch);
         float b = Mathf.DegToRad(yaw);
+        // Allow headroom for the top tier, especially on shorter displays.
+        float distance = Distance + Mathf.Clamp((supply?.Limit ?? 0) - 30, 0, 30) * .075f;
         camera.Position = Vector3.Up * Bath.WaterY +
-            new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * Distance;
+            new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * distance;
         // Frame the basin above center, leaving room for the tray at the bottom
         // and the pile's peak at the top.
         camera.Rotation = new Vector3(-a - .075f, b, 0);
@@ -86,35 +92,51 @@ public partial class Table
 
     void RegisterToy(Toy toy)
     {
-        if (!surfaces.ContainsKey(toy.Kind))
-        {
-            var triangles = new TriangleMesh();
-            triangles.CreateFromFaces(toy.Visual.Mesh.GetFaces());
-            surfaces.Add(toy.Kind, triangles);
-        }
+        if (surfaces.ContainsKey(toy.Kind)) return;
+        var faces = toy.Visual.Mesh.GetFaces();
+        var triangles = new TriangleMesh();
+        triangles.CreateFromFaces(faces);
+        // Wings, ears and tails extend past the nominal physics radius.
+        float radiusSquared = 0;
+        foreach (var vertex in faces)
+            radiusSquared = Math.Max(radiusSquared, vertex.LengthSquared());
+        surfaces.Add(toy.Kind, (triangles, radiusSquared * 1.001f));
     }
 
     // Each shared mesh has one spatial index. Transform the camera ray to the
     // instance's own coordinates so hits follow the actual outline and scale.
-    Toy? FindToy(Vector2 screen)
+    Toy? FindToy(Vector2 screen, bool collectHits = false)
     {
         hits.Clear();
         Vector3 origin = camera.ProjectRayOrigin(screen);
         Vector3 ray = camera.ProjectRayNormal(screen);
+        Toy? nearest = null;
+        float nearestDepth = float.PositiveInfinity;
         foreach (var toy in toys)
         {
-            if (!toy.Visible) continue;
-            if ((toy.Position - origin).Cross(ray).LengthSquared() > 2.56f * toy.Radius * toy.Radius) continue;
             var transform = toy.Visual.GlobalTransform;
+            var (mesh, radiusSquared) = surfaces[toy.Kind];
+            var basis = transform.Basis;
+            float scaleSquared = Math.Max(basis.X.LengthSquared(), Math.Max(basis.Y.LengthSquared(), basis.Z.LengthSquared()));
+            var offset = transform.Origin - origin;
+            float chordSquared = radiusSquared * scaleSquared - offset.Cross(ray).LengthSquared();
+            if (chordSquared < 0 || !toy.Visible) continue;
+            // Skip an exact mesh query only if the entire sphere is behind
+            // a confirmed hit. The open centre of a ring is never a hit.
+            if (!collectHits && offset.Dot(ray) - Mathf.Sqrt(chordSquared) >= nearestDepth) continue;
             var inverse = transform.AffineInverse();
-            using var result = surfaces[toy.Kind].IntersectRay(inverse * origin, (inverse.Basis * ray).Normalized());
+            using var result = mesh.IntersectRay(inverse * origin, (inverse.Basis * ray).Normalized());
             if (result.Count == 0) continue;
             var point = transform * result["position"].AsVector3();
             if (point.Y < Bath.WaterY || BlockedByWall(origin, ray, point)) continue;
-            hits.Add((toy, (point - origin).Dot(ray)));
+            float depth = (point - origin).Dot(ray);
+            if (collectHits) hits.Add((toy, depth));
+            if (depth >= nearestDepth) continue;
+            nearestDepth = depth;
+            nearest = toy;
+            if (collectHits && hits.Count > 1) (hits[0], hits[^1]) = (hits[^1], hits[0]);
         }
-        hits.Sort((a, b) => a.depth.CompareTo(b.depth));
-        return hits.Count == 0 ? null : hits[0].toy;
+        return nearest;
     }
 
     // A ray to a point below the lip must enter through the open top.

@@ -13,7 +13,9 @@ public partial class Table : Node3D
     public enum Screen { Menu, Play, Pause, Result }
     public Screen Mode { get; private set; }
     public int Stage { get; private set; }
-    public Level LevelInfo => Level.All[Stage];
+    // Override individual level limits from the main scene's inspector.
+    [Export] public int[] SurfaceLimits { get; set; } = Level.All.Select(level => level.SurfaceLimit).ToArray();
+    public Level LevelInfo { get; private set; } = null!;
     public Round Game { get; private set; } = null!;
     public float Cooldown { get; private set; }
     public bool Muted { get; private set; }
@@ -30,7 +32,8 @@ public partial class Table : Node3D
     readonly Bath bath = new();
     ToySupply supply = null!;
     public int Underwater => supply.Remaining;
-    const float SupportY = Bath.WaterY - .32f;
+    const float SupportY = Bath.WaterY - .52f;
+    const uint ToyLayer = 1, SupportLayer = 2;
     // The size of a species is stable across shuffles and undo operations.
     static readonly float[] Sizes = [1.39f, 1.16f, .67f, 1.32f, .80f, 1.05f, .75f, .58f, .94f];
     float SizeOf(int kind) => Sizes[kind] * (1.1f - Stage * .05f) * 1.25f;
@@ -44,10 +47,13 @@ public partial class Table : Node3D
         AddChild(sound);
         SetupView();
         AddChild(bath);
+        // A rising toy pushes the pile from below. It can cross the support
+        // plane until its lowest collision point clears that plane.
+        var raft = new StaticBody3D { CollisionLayer = SupportLayer, CollisionMask = 0 };
+        raft.AddChild(new CollisionShape3D { Position = Vector3.Up * (SupportY - 1), Shape = new BoxShape3D { Size = new(18, 2, 18) } });
+        AddChild(raft);
         var tub = new StaticBody3D { Position = center };
         AddChild(tub);
-        // A support plane below the waterline carries only the floating layer.
-        tub.AddChild(new CollisionShape3D { Position = Vector3.Up * (SupportY - 1), Shape = new BoxShape3D { Size = new(18, 2, 18) } });
         for (int i = 0; i < 24; i++)
         {
             float a = i * Mathf.Tau / 24;
@@ -70,15 +76,17 @@ public partial class Table : Node3D
 
     public void Start(int index, bool menu = false)
     {
+        if (Stage != index) hulls.Clear();
         Stage = index;
-        hulls.Clear();
+        LevelInfo = Level.All[index];
+        if (index < SurfaceLimits.Length) LevelInfo = LevelInfo with { SurfaceLimit = SurfaceLimits[index] };
         Game = new Round(LevelInfo);
         delay = Cooldown = 0;
         pending = -1;
         Mode = menu ? Screen.Menu : Screen.Play;
+        supply = new ToySupply(LevelInfo, random);
         ResetView();
         hud.Reset();
-        supply = new ToySupply(LevelInfo, random);
         Fill(supply.Refill([], Game.Slots));
     }
 
@@ -86,59 +94,31 @@ public partial class Table : Node3D
     {
         SetLit(null);
         foreach (var toy in toys) { RemoveChild(toy); toy.QueueFree(); }
+        rising.Clear();
         toys.Clear();
-        // Start with a low raft of toys. Feed the rest through the water instead
-        // of spawning a tall column that clips the camera on the first frame.
-        var order = deck.OrderBy(i => Sizes[i] * .30f + random.NextSingle() * 1.65f).ToArray();
-        int count = Math.Min(order.Length, 7);
-        foreach (int kind in order.Take(count))
-        {
-            float r = SizeOf(kind);
-            Vector3 best = Vector3.Up * 99;
-            float score = float.MaxValue;
-            for (int i = 0; i < 30; i++)
-            {
-                float distance = Mathf.Sqrt(random.NextSingle()) * (5.70f - r * 1.1f);
-                var p = Vector3.Right.Rotated(Vector3.Up, random.NextSingle() * Mathf.Tau) * distance;
-                float y = SupportY + r + .33f;
-                foreach (var other in toys)
-                {
-                    var diff = p - other.Position;
-                    float gap = (r + other.Radius) * 1.016f;
-                    float vertical = gap * gap - diff.X * diff.X - diff.Z * diff.Z;
-                    if (vertical > 0) y = Mathf.Max(y, other.Position.Y + Mathf.Sqrt(vertical));
-                }
-                float rank = y + .48f * distance + random.NextSingle() * .38f;
-                if (rank < score)
-                {
-                    best = new Vector3(p.X, y, p.Z);
-                    score = rank;
-                }
-            }
-            Spawn(kind, best);
-        }
-        Surface(order[count..]);
+        // Seed a low pile and ease any excess toys in from below.
+        FillPile(deck);
     }
 
-    void Spawn(int kind, Vector3 offset, float rise = 0)
+    Toy CreateToy(int kind)
     {
-        var toy = new Toy { Position = center + offset, Rotation = new(
-            -.2f + (random.NextSingle() - .5f) * 1.1f,
-            (random.NextSingle() - .5f) * 4.1f, (random.NextSingle() - .5f) * 1.63f) };
+        var toy = new Toy
+        {
+            Rotation = new Vector3(-.2f + (random.NextSingle() - .5f) * 1.1f,
+                (random.NextSingle() - .5f) * 4.1f, (random.NextSingle() - .5f) * 1.63f),
+            CollisionLayer = ToyLayer, CollisionMask = ToyLayer | SupportLayer
+        };
         toy.Setup(kind, SizeOf(kind), shapes, hulls);
         toy.Mass = Mathf.Pow(toy.Radius, 1.45f);
-        if (rise > 0)
-        {
-            toy.RiseTime = rise;
-            toy.Freeze = true;
-            toy.CollisionLayer = toy.CollisionMask = 0;
-            toy.Visible = false;
-        }
+        return toy;
+    }
+
+    void Place(Toy toy, Vector3 position)
+    {
+        toy.Position = position;
         toys.Add(toy);
         AddChild(toy);
         RegisterToy(toy);
-        if (rise == 0) toy.LinearVelocity = new(random.NextSingle() - .5f, -3.2f, random.NextSingle() - .5f);
-        gathering = Math.Max(gathering, 1.45f + rise);
     }
 
     public override void _Process(double delta)
@@ -197,6 +177,7 @@ public partial class Table : Node3D
         hud.Fly(pending, camera.UnprojectPosition(hit.Position), Game.Slots.Count);
         bath.Ripple(hit.Position);
         SetLit(null);
+        if (hit.RiseTime > 0) rising.RemoveAll(lift => lift.Toy == hit);
         toys.Remove(hit);
         hit.QueueFree();
         // Godot leaves sleeping bodies asleep when the body they rest on is
@@ -230,15 +211,14 @@ public partial class Table : Node3D
         {
             if (Cooldown > 0) return;
             Cooldown = 2;
-            gathering = 1.8f;
             foreach (var toy in toys)
             {
                 if (toy.RiseTime > 0) continue;
                 var dir = Vector3.Right.Rotated(Vector3.Up, GD.Randf() * Mathf.Tau);
                 toy.Sleeping = false;
                 // Kick the bottom of the pile harder to turn buried pieces over.
-                float lift = Mathf.Clamp(10 - (toy.Position.Y - Bath.WaterY) * 1.6f, 4, 10);
-                toy.LinearVelocity = dir * 4 + Vector3.Up * (lift + GD.Randf() * 2);
+                float lift = Mathf.Clamp(8.4f - (toy.Position.Y - Bath.WaterY), 3, 8.4f);
+                toy.LinearVelocity = dir * 3.5f + Vector3.Up * (lift + GD.Randf());
                 toy.AngularVelocity = new Vector3(dir.Z, GD.Randf() - .5f, -dir.X) * (3 + GD.Randf() * 5);
             }
         }

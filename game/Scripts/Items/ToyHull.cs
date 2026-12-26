@@ -9,6 +9,8 @@ namespace Goose.Items;
 public sealed class ToyHull
 {
     readonly List<(Shape3D shape, Transform3D local)> parts = new();
+    // Local support vertices include even the float's off-centre head and rim.
+    readonly List<Vector3> support = new();
     static readonly Vector3[] directions = Directions();
 
     static Vector3[] Directions()
@@ -45,6 +47,7 @@ public sealed class ToyHull
                 }
                 points.Add(tip * radius);
             }
+            support.AddRange(points);
             var shape = new ConvexPolygonShape3D { Points = points.ToArray(), Margin = .018f * radius };
             parts.Add((shape, Transform3D.Identity));
         }
@@ -60,14 +63,17 @@ public sealed class ToyHull
                 Shell(v => Mathf.Abs(v.X) > .4f && v.Y <= .05f && v.Z > -.62f);
                 break;
             case 3:
-                // A single convex hull would seal the hole. Ten overlapping segments
+                // A single convex hull would seal the hole. Eight overlapping segments
                 // leave the center permeable to a small toy or a pointed wing.
-                var segment = new BoxShape3D { Size = new Vector3(.56f, .44f, .51f) * radius,
+                var segment = new BoxShape3D { Size = new Vector3(.69f, .44f, .51f) * radius,
                     Margin = .055f * radius };
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < 8; i++)
                 {
-                    var basis = new Basis(Vector3.Up, i * Mathf.Tau / 10);
+                    var basis = new Basis(Vector3.Up, i * Mathf.Tau / 8);
                     parts.Add((segment, new Transform3D(basis, basis * new Vector3(0, -.115f, .835f) * radius)));
+                    var pose = parts[^1].local;
+                    var box = new Aabb(-segment.Size * .5f, segment.Size);
+                    for (int c = 0; c < 8; c++) support.Add(pose * box.GetEndpoint(c));
                 }
                 Shell(v => v.Y > .12f && v.Z > .45f);
                 break;
@@ -88,6 +94,19 @@ public sealed class ToyHull
                 Shell(_ => true);
                 break;
         }
+    }
+
+    public (float bottom, float top, float reach) Extents(Basis orientation)
+    {
+        float bottom = 0, top = 0, reachSquared = 0;
+        foreach (var v in support)
+        {
+            var p = orientation * v;
+            bottom = Mathf.Max(bottom, -p.Y);
+            top = Mathf.Max(top, p.Y);
+            reachSquared = Mathf.Max(reachSquared, p.X * p.X + p.Z * p.Z);
+        }
+        return (bottom, top, Mathf.Sqrt(reachSquared));
     }
 
     public void Attach(RigidBody3D toy)

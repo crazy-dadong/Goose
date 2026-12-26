@@ -4,14 +4,16 @@ using System.Linq;
 
 namespace Goose.Core;
 
-public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 48)
+public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 48,
+    int RefillAt = 12, bool Endless = false)
 {
     // SurfaceLimit includes buried and rising toys, plus space to return the tray.
     // The camera and the geometry determine which parts of the pile are pickable.
     public static readonly Level[] All = [
-        new("初夏池塘", 5, 10, 150, SurfaceLimit: 24),
-        new("荷叶派对", 7, 18, 180, SurfaceLimit: 36),
-        new("满月温泉", 9, 30, 210, SurfaceLimit: 48)
+        new("初夏池塘", 5, 27, 210, SurfaceLimit: 48),
+        new("荷叶派对", 7, 29, 240, SurfaceLimit: 51, RefillAt: 15),
+        new("满月温泉", 10, 41, 270, SurfaceLimit: 54, RefillAt: 18),
+        new("无尽浴场", 10, 0, 0, SurfaceLimit: 54, RefillAt: 18, Endless: true)
     ];
 
     public int[] Deal(Random random)
@@ -44,7 +46,8 @@ public class Round(Level level)
         if (match)
         {
             slots.RemoveAll(k => k == kind);
-            if (++Matched == level.Sets) State = Outcome.Won;
+            Matched++;
+            if (!level.Endless && Matched == level.Sets) State = Outcome.Won;
         }
         else if (slots.Count == Capacity) State = Outcome.Full;
         return match;
@@ -70,7 +73,7 @@ public class Round(Level level)
 
     public void Tick(double seconds)
     {
-        if (State != Outcome.Playing) return;
+        if (State != Outcome.Playing || level.Endless) return;
         Time = Math.Max(0, Time - seconds);
         if (Time == 0) State = Outcome.Timeout;
     }

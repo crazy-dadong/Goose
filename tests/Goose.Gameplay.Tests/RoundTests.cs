@@ -12,7 +12,7 @@ public class RoundTests
     [TestCase]
     public void DeckAlwaysHasCompleteSets()
     {
-        foreach (var level in Level.All)
+        foreach (var level in Level.All.Where(level => !level.Endless))
             for (int seed = 0; seed < 100; seed++)
             {
                 var deck = level.Deal(new Random(seed));
@@ -63,7 +63,7 @@ public class RoundTests
     public void TimeoutLocksInput()
     {
         var game = new Round(Level.All[0]);
-        game.Tick(151);
+        game.Tick(Level.All[0].Seconds + 1);
         game.Pick(1);
         AssertThat(game.State == Outcome.Timeout).IsTrue();
         AssertThat(game.Slots.Count).IsEqual(0);
@@ -72,7 +72,7 @@ public class RoundTests
     [TestCase]
     public void EveryLevelCanBeWon()
     {
-        foreach (var level in Level.All)
+        foreach (var level in Level.All.Where(level => !level.Endless))
         {
             var game = new Round(level);
             foreach (int i in level.Deal(new Random(42)).Order()) game.Pick(i);

@@ -5,7 +5,8 @@ namespace Goose.Items;
 
 public partial class Toy : RigidBody3D
 {
-    public static readonly string[] Palette = ["ffce35", "ff91aa", "7ed96f", "fff5de", "bba0ff", "e59252", "62caff", "fffafa", "ff7940"];
+    public const int FishingRodKind = 9;
+    public static readonly string[] Palette = ["ffce35", "ff91aa", "7ed96f", "fff5de", "bba0ff", "e59252", "62caff", "fffafa", "ff7940", "31c5aa"];
     public int Kind { get; private set; }
     public float Radius { get; private set; }
     public float RiseTime { get; set; }
@@ -93,6 +94,7 @@ public partial class Toy : RigidBody3D
                 case 3: PandaFloat(); break;
                 case 5: BearEngine(); break;
                 case 6: ReefFish(); break;
+                case FishingRodKind: FishingRod(); break;
                 default: Plush(kind); break;
             }
 
@@ -253,6 +255,16 @@ public partial class Toy : RigidBody3D
                 Ball("ffee89", new(.416f * s, .126f, -.025f), new(.026f, .058f, .06f));
             }
             Ball(Orange, new(0, -.031f, 1.032f), new(.141f, .067f, .075f));
+        }
+
+        void FishingRod()
+        {
+            Ball(Dark, new(-1.02f, 0, 0), new(.12f, .55f, .12f), roll: 90);
+            Ball(Palette[9], new(.17f, 0, 0), new(.08f, 1.39f, .08f), roll: -90, taper: -.58f);
+            Ball("ffe185", new(-.61f, .06f, .09f), new(.24f, .24f, .11f));
+            Ball("e59252", new(-.61f, .07f, .19f), new(.12f, .12f, .05f));
+            Ball(Cream, new(1.49f, -.075f, .09f), new(.018f, .14f, .018f), pitch: -38);
+            Ball("ff5e53", new(1.49f, -.17f, .17f), new(.09f, .13f, .09f));
         }
 
         void Plush(int kind)

@@ -189,7 +189,7 @@ public partial class Table
                     GD.Print($"Layout {size} passed at {view.Size}");
                 }
             }
-            Click(hud.BottomPoint(new(360,1174)));
+            Click(hud.BottomPoint(new(360,1086)));
             await Frames(3);
             GD.Print($"Initial peak {toys.Max(t => t.Position.Y):F2}, {rising.Count} surfacing by {toys.Max(t => t.RiseTime):F2}s");
             Snapshot("opening");
@@ -297,7 +297,7 @@ public partial class Table
             await Frames(180);
             Expect(top.Position.Y < rest - .3f, "resting toy drops into the gap");
             Start(0);
-            for (int stage = 0; stage < Level.All.Length; stage++)
+            for (int stage = 0; stage < Level.All.Length - 1; stage++)
             {
                 await Frames(200);
                 await Settle(600);
@@ -324,7 +324,8 @@ public partial class Table
                         {
                             waves++;
                             int added = reserve - Underwater;
-                            Expect(added <= 6 && toys.Count(t => t.RiseTime > 0) == added, "wave starts underwater");
+                            Expect(added == Math.Min(reserve, supply.Limit - supply.RefillAt) &&
+                                toys.Count(t => t.RiseTime > 0) == added, "wave starts underwater at the threshold");
                             await Frames(61);
                             if (stage == 2 && waves == 1) Snapshot("surfacing");
                             await WaitForWave();
@@ -348,19 +349,44 @@ public partial class Table
                 Expect(Game.State == Outcome.Won, "stalemate without win");
                 await Frames(10);
                 Expect(Game.State == Outcome.Won && toys.Count == 0 && Underwater == 0, "win");
-                Expect(waves == (total - supply.Limit + 5) / 6, "expected number of waves");
+                int waveSize = supply.Limit - supply.RefillAt;
+                Expect(waves == (total - supply.Limit + waveSize - 1) / waveSize, "expected number of waves");
                 GD.Print($"Level {stage + 1} cleared: {waves} waves, cap {supply.Limit}, {picks} picks, {itemUses} tool attempts");
                 if (stage == 0) Snapshot("win");
                 Click(hud.ModalPoint(new(360,660)));
             }
             await Frames(5);
-            Expect(Stage == 2 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "replay");
+            Expect(Stage == 3 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 3");
+            await WaitForWave();
+            for (int wave = 0; wave < 2; wave++)
+            {
+                while (toys.Count > supply.RefillAt)
+                {
+                    var triple = toys.GroupBy(t => t.Kind).First(g => g.Count() >= 3).Take(3).ToArray();
+                    foreach (var toy in triple)
+                    {
+                        Pick(toy);
+                        await Frames(13);
+                    }
+                    if (rising.Count != 0) break;
+                }
+                Expect(toys.Count == supply.Limit && rising.Count == supply.Limit - supply.RefillAt &&
+                    toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds), "endless random wave");
+                await WaitForWave();
+            }
+            Game.Tick(999);
+            await Frames(5);
+            Expect(Mode == Screen.Play && Game.Matched == 24, "endless has no win or timeout");
+            Start(2);
             Game.Tick(999);
             await Frames(5);
             Expect(Mode == Screen.Result && Game.State == Outcome.Timeout, "timeout");
             Click(hud.ModalPoint(new(230,780)));
             await Frames(5);
             Expect(Mode == Screen.Menu, "return to menu");
+            Click(hud.BottomPoint(new(360,1170)));
+            await Frames(5);
+            Expect(Stage == 3 && Mode == Screen.Play && Game.Matched == 0, "endless menu entry and reset");
             GD.Print($"GOOSE SMOKE PASSED in {Engine.GetProcessFrames() - startFrame} frames");
             GetTree().Quit();
         }

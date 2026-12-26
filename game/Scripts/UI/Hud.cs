@@ -19,9 +19,9 @@ public partial class Hud : Node2D
     static readonly string[] ToolNames = ["撤回", "颠盆", "移出", "洗牌"];
     Screen drawnMode;
     (Screen mode, int stage, int time, int cd, int slots, int matched, bool muted) last;
-    float flight, burst, clock;
+    float flight, burst, wave, clock;
     Vector2 from, to;
-    int kind;
+    int kind, waveCount;
     Rect2 viewport = new(0, 0, 720, 1280);
     Vector2 top, bottom, modal, origin;
     float fit = 1;
@@ -52,11 +52,17 @@ public partial class Hud : Node2D
     }
     public void Reset()
     {
-        flight = burst = 0;
+        flight = burst = wave = 0;
         buttons.Clear();
         QueueRedraw();
     }
     public void Burst() => burst = .56f;
+    public void Wave(int count)
+    {
+        waveCount = count;
+        wave = 2.6f;
+        QueueRedraw();
+    }
     public void Fly(int id, Vector2 start, int slot)
     {
         kind = id;
@@ -73,6 +79,7 @@ public partial class Hud : Node2D
         // A stationary HUD reuses its canvas draw commands between timer ticks.
         if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0) QueueRedraw();
         last = current;
+        if (wave > 0 && (wave -= (float)delta) <= 0) QueueRedraw();
         flight -= (float)delta;
         burst -= (float)delta;
     }
@@ -135,17 +142,18 @@ public partial class Hud : Node2D
     }
     Texture2D icons = null!;
     const int PortraitSize = 320;
+    const int PortraitColumns = 4;
     static readonly Vector3[] PortraitAngles =
     [
         new(24,43,0), new(31,29,0), new(13,15,0), new(45,20,0), new(9,19,-12),
-        new(19,39,0), new(15,62,0), new(12,17,0), new(12,17,0)
+        new(19,39,0), new(15,62,0), new(12,17,0), new(12,17,0), new(18,12,30)
     ];
-    // Bake all nine portraits in one isolated viewport, once per game session.
+    // Bake the portraits in one isolated viewport, once per game session.
     public void MakeIcons(Dictionary<string, Mesh> shapes)
     {
         var atlas = new SubViewport
         {
-            Size = Vector2I.One * (3 * PortraitSize), OwnWorld3D = true, TransparentBg = true,
+            Size = new Vector2I(PortraitColumns, 3) * PortraitSize, OwnWorld3D = true, TransparentBg = true,
             Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
         AddChild(atlas);
@@ -168,7 +176,7 @@ public partial class Hud : Node2D
             var bounds = new Aabb(rotation * vertices[0], Vector3.Zero);
             foreach (var vertex in vertices) bounds = bounds.Expand(rotation * vertex);
             float size = 2.08f / Mathf.Max(bounds.Size.X, bounds.Size.Y);
-            Vector3 center = new(2.4f * (i % 3 - 1), 2.4f * (1 - i / 3), 0);
+            Vector3 center = new(2.4f * (i % PortraitColumns - 1.5f), 2.4f * (1 - i / PortraitColumns), 0);
             atlas.AddChild(new MeshInstance3D
             {
                 Mesh = model,
@@ -181,7 +189,7 @@ public partial class Hud : Node2D
     public void DrawPortrait(CanvasItem canvas, int id, Vector2 position, float r)
     {
         float s = r * 1.21f;
-        var source = new Rect2(PortraitSize * (id % 3), PortraitSize * (id / 3), PortraitSize, PortraitSize);
+        var source = new Rect2(PortraitSize * (id % PortraitColumns), PortraitSize * (id / PortraitColumns), PortraitSize, PortraitSize);
         canvas.DrawTextureRectRegion(icons, new Rect2(position.X - s, position.Y - s, 2 * s, 2 * s), source);
     }
     void Sparkle(float x, float y, float r)
@@ -209,20 +217,20 @@ public partial class Hud : Node2D
         Box(133, 155, 454, 48, 24, "17505bea", "ffffffdb", 2, 5);
         Label("集齐三只相同玩具，送它们回家", 360, 179, 25, Cream);
         Anchor(bottom);
-        Panel(31, 890, 658, 352, Cream, 40);
-        Label("选择浴场", 360, 931, 31);
-        Sparkle(268, 931, 12);
-        Sparkle(452, 931, 12);
+        Panel(31, 806, 658, 436, Cream, 40);
+        Label("选择浴场", 360, 847, 31);
+        Sparkle(268, 847, 12);
+        Sparkle(452, 847, 12);
         for (int i = 0; i < Level.All.Length; i++)
         {
             int index = i;
             var l = Level.All[i];
-            int y = 968 + 84 * i;
-            Button(58, y, 604, 68, "", i == 0 ? Gold : i == 1 ? Mint : Lilac, () => Table.Start(index));
+            int y = 884 + 84 * i;
+            Button(58, y, 604, 68, "", i == 0 ? Gold : i == 2 ? Lilac : Mint, () => Table.Start(index));
             Dot(101, y + 34, 25, "ffffffb7");
             Label($"0{i + 1}", 101, y + 34, 23);
             Label(l.Name, 222, y + 34, 29);
-            Label($"{l.Sets * 3} 只", 424, y + 34, 24);
+            Label(l.Endless ? "无限" : $"{l.Sets * 3} 只", 424, y + 34, 24);
             Box(497, y + 10, 151, 48, 24, "fffcf0e0");
             Label((Table.Cleared & (1 << i)) != 0 ? "再玩" : "开始", 558, y + 34, 23);
             Line(606, y + 26, 615, y + 34, 4);
@@ -237,16 +245,21 @@ public partial class Hud : Node2D
         Box(59, 51, 64, 46, 23, Gold);
         Label($"0{Table.Stage + 1}", 91, 74, 25);
         Label(level.Name, 208, 73, 31);
-        string timerColor = seconds < 20 ? Coral : Ink;
+        string timerColor = !level.Endless && seconds < 20 ? Coral : Ink;
         Dot(350, 74, 17, timerColor);
         Dot(350, 74, 13, Cream);
         Line(350, 74, 350, 65, 3, timerColor);
         Line(350, 74, 357, 78, 3, timerColor);
-        Label($"{seconds / 60:00}:{seconds % 60:00}", 448, 72, 41, timerColor);
+        Label(level.Endless ? "∞" : $"{seconds / 60:00}:{seconds % 60:00}", 448, 72, 41, timerColor);
         Button(551, 45, 108, 54, "", Gold, () => Table.Pause(true));
         Box(571, 62, 5, 20, 2, Ink);
         Box(580, 62, 5, 20, 2, Ink);
         Label("暂停", 619, 72, 22);
+        if (level.Endless)
+        {
+            Label($"已消除 {g.Matched} 组", 360, 125, 22);
+            return;
+        }
         Box(64, 116, 450, 19, 10, "ceddd6", "bbd2ca", 2);
         if (g.Matched > 0)
         {
@@ -326,8 +339,10 @@ public partial class Hud : Node2D
             Label(i == 1 ? (enabled ? "∞" : counts[i] + "s") : counts[i].ToString(), x + 130, 1088, 21, Cream);
         }
         bool full = g.Slots.Count == 6;
-        string hint = full ? "只剩一格！凑齐三只或使用道具" : Table.Underwater > 0 ?
-            $"水下还有 {Table.Underwater} 只  ·  每消两组浮上一批" : "最后一批  ·  拖动转视角";
+        string hint = full ? "只剩一格！凑齐三只或使用道具" :
+            wave > 0 ? $"新一波！{waveCount} 只玩具浮上来啦" :
+            Table.LevelInfo.Endless || Table.Underwater > 0 ?
+            $"盆里和槽里共剩 {Table.RefillAt} 只时浮出新一批" : "最后一批  ·  拖动转视角";
         Box(57, 1207, 606, 54, 27, full ? "af402aee" : "143e49dd", "ffffff77", 2);
         Label(hint, 360, 1234, 23, Cream);
     }
@@ -367,7 +382,8 @@ public partial class Hud : Node2D
         bool pause = Table.Mode == Screen.Pause, won = g.State == Outcome.Won;
         Face(won ? 0 : 4, 360, 362, 70);
         Label(pause ? "休息一下" : won ? "全部回家啦！" : g.State == Outcome.Full ? "收纳槽满了" : "时间到啦", 360, 503, 51);
-        Label($"已消除 {g.Matched} 组   ·   剩余 {seconds} 秒", 360, 574, 26);
+        Label(Table.LevelInfo.Endless ? $"已消除 {g.Matched} 组" :
+            $"已消除 {g.Matched} 组   ·   剩余 {seconds} 秒", 360, 574, 26);
         bool next = won && Table.Stage + 1 < Level.All.Length;
         Button(132, 629, 456, 79, pause ? "继续游戏" : next ? "下一关" : "再玩一次", Gold, () =>
         {

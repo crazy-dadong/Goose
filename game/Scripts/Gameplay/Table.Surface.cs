@@ -37,7 +37,7 @@ public partial class Table
             {
                 float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * (5.86f - reach);
                 var p = Vector3.Right.Rotated(Vector3.Up, rotation + i * 2.39996f) * distance;
-                float y = SupportY + bottom + .035f;
+                float y = SupportHeight(toy) + bottom + .035f;
                 foreach (var other in placed)
                 {
                     float gap = radius + other.radius;
@@ -67,7 +67,7 @@ public partial class Table
 
     void Surface(int[] batch)
     {
-        if (batch.Length != 0) QueueLifts(batch.Select(CreateToy).ToList(), .14f);
+        if (batch.Length != 0) QueueLifts(batch.Select(CreateToy).ToList(), batch.Length >= 12 ? .035f : .14f);
     }
 
     void QueueLifts(List<Toy> batch, float spacing)
@@ -79,7 +79,7 @@ public partial class Table
         foreach (var other in toys)
         {
             var p = other.Position;
-            if (other.RiseTime == 0 && p.Y < SupportY + 1.65f * other.Radius)
+            if (other.RiseTime == 0 && p.Y < SupportHeight(other) + 1.65f * other.Radius)
                 lower.Add((new Vector2(p.X, p.Z), other.Radius));
         }
         float delay = 0;
@@ -89,6 +89,10 @@ public partial class Table
                      .OrderByDescending(x => x.extents.reach))
         {
             var (bottom, top, reach) = bounds;
+            float from = SupportY - top - .08f;
+            float to = SupportHeight(toy) + bottom + .035f;
+            float duration = .5f + .23f * (to - from);
+            var scheduled = rising.OrderBy(lift => lift.Toy.RiseTime - lift.Duration).ToArray();
             float score = float.NegativeInfinity;
             var best = Vector2.Zero;
             float start = delay;
@@ -100,21 +104,21 @@ public partial class Table
                 float gap = 5.9f - distance;
                 foreach (var other in lower)
                     gap = Mathf.Min(gap, point.DistanceTo(other.pos) - other.radius);
-                // For overlapping paths wait until the preceding lift becomes
-                // dynamic. Kinematic bodies cannot yield to one another.
+                // Fit into gaps between lifts along overlapping paths.
                 float earliest = delay;
-                foreach (var lift in rising)
-                    if (point.DistanceSquaredTo(lift.Point) < Mathf.Pow(lift.Reach + reach, 2))
+                foreach (var lift in scheduled)
+                {
+                    if (earliest + duration + .04f <= lift.Toy.RiseTime - lift.Duration) break;
+                    float combinedReach = lift.Reach + reach;
+                    if (point.DistanceSquaredTo(lift.Point) < combinedReach * combinedReach)
                         earliest = Mathf.Max(earliest, lift.Toy.RiseTime + .04f);
+                }
                 float rank = gap + .28f * distance - (earliest - delay) * 8;
                 if (rank <= score) continue;
                 score = rank;
                 best = point;
                 start = earliest;
             }
-            float from = SupportY - top - .08f;
-            float to = SupportY + bottom + .035f;
-            float duration = .5f + .23f * (to - from);
             toy.FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic;
             toy.Freeze = true;
             toy.CollisionLayer = toy.CollisionMask = 0;
@@ -151,7 +155,7 @@ public partial class Table
 
             // The easing curve ends at rest. Keep the contacts established
             // during the lift and let gravity take over without an impulse.
-            toy.CollisionMask = ToyLayer | SupportLayer;
+            toy.CollisionMask = ToyLayer | SupportMask(toy);
             toy.Freeze = false;
             toy.Sleeping = false;
             toy.LinearVelocity = toy.AngularVelocity = Vector3.Zero;

@@ -15,6 +15,7 @@ public partial class Table : Node3D
     public int Stage { get; private set; }
     // Override individual level limits from the main scene's inspector.
     [Export] public int[] SurfaceLimits { get; set; } = Level.All.Select(level => level.SurfaceLimit).ToArray();
+    [Export] public int[] RefillThresholds { get; set; } = Level.All.Select(level => level.RefillAt).ToArray();
     public Level LevelInfo { get; private set; } = null!;
     public Round Game { get; private set; } = null!;
     public float Cooldown { get; private set; }
@@ -32,10 +33,14 @@ public partial class Table : Node3D
     readonly Bath bath = new();
     ToySupply supply = null!;
     public int Underwater => supply.Remaining;
+    public int RefillAt => supply.RefillAt;
     const float SupportY = Bath.WaterY - .52f;
-    const uint ToyLayer = 1, SupportLayer = 2;
+    const float RodSupportY = Bath.WaterY - .04f;
+    const uint ToyLayer = 1, SupportLayer = 2, RodSupportLayer = 4;
+    static float SupportHeight(Toy toy) => toy.Kind == Toy.FishingRodKind ? RodSupportY : SupportY;
+    static uint SupportMask(Toy toy) => toy.Kind == Toy.FishingRodKind ? RodSupportLayer : SupportLayer;
     // The size of a species is stable across shuffles and undo operations.
-    static readonly float[] Sizes = [1.39f, 1.16f, .67f, 1.32f, .80f, 1.05f, .75f, .58f, .94f];
+    static readonly float[] Sizes = [1.39f, 1.16f, .67f, 1.32f, .80f, 1.05f, .75f, .58f, .94f, .80f];
     float SizeOf(int kind) => Sizes[kind] * (1.1f - Stage * .05f) * 1.25f;
     float delay;
     int pending = -1;
@@ -49,9 +54,8 @@ public partial class Table : Node3D
         AddChild(bath);
         // A rising toy pushes the pile from below. It can cross the support
         // plane until its lowest collision point clears that plane.
-        var raft = new StaticBody3D { CollisionLayer = SupportLayer, CollisionMask = 0 };
-        raft.AddChild(new CollisionShape3D { Position = Vector3.Up * (SupportY - 1), Shape = new BoxShape3D { Size = new(18, 2, 18) } });
-        AddChild(raft);
+        AddSupportPlane(SupportY, SupportLayer);
+        AddSupportPlane(RodSupportY, RodSupportLayer);
         var tub = new StaticBody3D { Position = center };
         AddChild(tub);
         for (int i = 0; i < 24; i++)
@@ -74,12 +78,20 @@ public partial class Table : Node3D
 #endif
     }
 
+    void AddSupportPlane(float height, uint layer)
+    {
+        var raft = new StaticBody3D { CollisionLayer = layer, CollisionMask = 0 };
+        raft.AddChild(new CollisionShape3D { Position = Vector3.Up * (height - 1), Shape = new BoxShape3D { Size = new(18, 2, 18) } });
+        AddChild(raft);
+    }
+
     public void Start(int index, bool menu = false)
     {
         if (Stage != index) hulls.Clear();
         Stage = index;
         LevelInfo = Level.All[index];
         if (index < SurfaceLimits.Length) LevelInfo = LevelInfo with { SurfaceLimit = SurfaceLimits[index] };
+        if (index < RefillThresholds.Length) LevelInfo = LevelInfo with { RefillAt = RefillThresholds[index] };
         Game = new Round(LevelInfo);
         delay = Cooldown = 0;
         pending = -1;
@@ -106,9 +118,10 @@ public partial class Table : Node3D
         {
             Rotation = new Vector3(-.2f + (random.NextSingle() - .5f) * 1.1f,
                 (random.NextSingle() - .5f) * 4.1f, (random.NextSingle() - .5f) * 1.63f),
-            CollisionLayer = ToyLayer, CollisionMask = ToyLayer | SupportLayer
+            CollisionLayer = ToyLayer
         };
         toy.Setup(kind, SizeOf(kind), shapes, hulls);
+        toy.CollisionMask = ToyLayer | SupportMask(toy);
         toy.Mass = Mathf.Pow(toy.Radius, 1.45f);
         return toy;
     }
@@ -129,7 +142,7 @@ public partial class Table : Node3D
         if (pending >= 0)
         {
             delay -= (float)delta;
-            if (delay <= 0 || Game.Time <= delta)
+            if (delay <= 0 || (!LevelInfo.Endless && Game.Time <= delta))
             {
                 bool match = Game.Pick(pending);
                 pending = -1;
@@ -138,7 +151,14 @@ public partial class Table : Node3D
                     hud.Burst();
                     Tone(820);
                     if (Game.State == Outcome.Playing)
-                        Surface(supply.Refill(toys.Select(t => t.Kind).ToArray(), Game.Slots));
+                    {
+                        var batch = supply.Refill(toys.Select(t => t.Kind).ToArray(), Game.Slots);
+                        if (batch.Length > 0)
+                        {
+                            Surface(batch);
+                            hud.Wave(batch.Length);
+                        }
+                    }
                 }
             }
         }

@@ -13,7 +13,7 @@ public class SupplyTests
     [TestCase]
     public void EachLevelUsesItsConfiguredSurfaceLimit()
     {
-        foreach (var level in Level.All)
+        foreach (var level in Level.All.Where(level => !level.Endless))
         {
             var supply = new ToySupply(level, new Random(42));
             AssertThat(supply.Limit).IsEqual(level.SurfaceLimit);
@@ -52,7 +52,7 @@ public class SupplyTests
     {
         var supply = new ToySupply(Level.All[2] with { SurfaceLimit = 12 }, new Random(123));
         var initial = supply.Refill([], []);
-        var pair = initial.GroupBy(k => k).First(g => g.Count() == 2).Key;
+        var pair = initial.GroupBy(k => k).First(g => g.Count() >= 2).Key;
         var held = new[] { pair, pair };
         var rest = initial.ToList();
         rest.Remove(pair);
@@ -67,7 +67,7 @@ public class SupplyTests
     [TestCase]
     public void RandomTripleChoicesCanDrainEveryLevel()
     {
-        foreach (var level in Level.All)
+        foreach (var level in Level.All.Where(level => !level.Endless))
             for (int seed = 0; seed < 100; seed++)
                 Play(level, seed);
     }
@@ -107,7 +107,7 @@ public class SupplyTests
             Check(batch.All(k => k >= 0 && k < level.Kinds), "invalid kind");
             foreach (int kind in batch) delivered[kind]++;
             int free = supply.Limit - used;
-            Check(batch.Length == (used == 0 || free >= 6 ? Math.Min(free, before) : 0), "refill threshold");
+            Check(batch.Length == (used <= supply.RefillAt ? Math.Min(free, before) : 0), "refill threshold");
             surface.AddRange(batch);
             int active = surface.Count + round.Slots.Count;
             Check(active <= supply.Limit, "surface limit");
@@ -115,7 +115,7 @@ public class SupplyTests
             if (batch.Length > 0 && supply.Remaining > 0)
             {
                 int available = surface.Concat(round.Slots).GroupBy(k => k).Sum(g => g.Count() / 3);
-                Check(available >= 2, "fewer than two triples after refill");
+                Check(available * 3 >= active - supply.RefillAt, "too few triples to reach the next wave");
             }
         }
 

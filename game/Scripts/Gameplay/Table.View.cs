@@ -7,7 +7,6 @@ namespace Goose.Gameplay;
 
 public partial class Table
 {
-    public bool Xray { get; private set; }
     const float DefaultPitch = 54;
     const float Distance = 22;
     const float FirstPeek = .32f, NextPeek = .85f;
@@ -70,7 +69,6 @@ public partial class Table
 
     void ResetView()
     {
-        Xray = false;
         EndGesture();
         hovering = false;
         yaw = idleTime = 0;
@@ -95,7 +93,6 @@ public partial class Table
             triangles.CreateFromFaces(toy.Visual.Mesh.GetFaces());
             surfaces.Add(toy.Kind, triangles);
         }
-        toy.SetGhost(Xray && Large(toy));
     }
 
     // Each shared mesh has one spatial index. Transform the camera ray to the
@@ -107,7 +104,6 @@ public partial class Table
         Vector3 ray = camera.ProjectRayNormal(screen);
         foreach (var toy in toys)
         {
-            if (Xray && Large(toy)) continue;
             if ((toy.Position - origin).Cross(ray).LengthSquared() > 2.56f * toy.Radius * toy.Radius) continue;
             var transform = toy.Visual.GlobalTransform;
             var inverse = transform.AffineInverse();
@@ -120,18 +116,11 @@ public partial class Table
         return hits.Count == 0 ? null : hits[Math.Min(layer, hits.Count - 1)].toy;
     }
 
-    public void ToggleXray()
-    {
-        EndGesture();
-        Xray = !Xray && toys.Exists(t => !Large(t));
-        foreach (var toy in toys) toy.SetGhost(Xray && Large(toy));
-    }
-
     bool InPlayArea(Vector2 point) => hud.InPlayArea(point);
 
     void EndGesture()
     {
-        foreach (var toy in hidden) toy.SetGhost(Xray && Large(toy));
+        foreach (var toy in hidden) toy.SetGhost(false);
         hidden.Clear();
         holding = rotating = false;
         holdTime = 0;
@@ -143,7 +132,6 @@ public partial class Table
     {
         if (e is InputEventKey { Pressed: true, Echo: false } key && Mode == Screen.Play)
         {
-            if (key.Keycode == Key.X) ToggleXray();
             if (key.Keycode == Key.Home) { yaw = 0; pitch = DefaultPitch; AimCamera(); }
         }
         if (e is InputEventMouseMotion move)

@@ -67,7 +67,7 @@ public partial class Table
             using var rim = surfaces[3].IntersectRay(new Vector3(.85f, 3, 0), Vector3.Down);
             Expect(hole.Count == 0 && rim.Count != 0, "ring opening is pick-through");
         }
-        async Task CheckPicking(bool xray)
+        async Task CheckPicking()
         {
             // Locate an actual overlap in the settled 90-toy scene. Freeze it
             // so the same camera ray is tested before, during and after the press.
@@ -85,33 +85,22 @@ public partial class Table
                 break;
             }
             if (front == null || back == null) throw new InvalidOperationException("No overlap for penetration test");
-            if (xray)
-            {
-                Click(hud.TopPoint(new(594,222)));
-                await Frames(3);
-                Expect(FindToy(p) == back && front.IsGhost, "xray passes through");
-                Click(p);
-            }
-            else
-            {
-                using var press = new InputEventMouseButton { Position = p, ButtonIndex = MouseButton.Left, Pressed = true };
-                _Input(press);
-                await Frames(30);
-                Expect(front.IsGhost && highlighted == back, "long press shows hidden target");
-                Snapshot("peek");
-                press.Pressed = false;
-                _Input(press);
-            }
+            using var press = new InputEventMouseButton { Position = p, ButtonIndex = MouseButton.Left, Pressed = true };
+            _Input(press);
+            await Frames(30);
+            Expect(front.IsGhost && highlighted == back, "long press shows hidden target");
+            Snapshot("peek");
+            press.Pressed = false;
+            _Input(press);
             await Frames(13);
             Expect(toys.Contains(front) && !toys.Contains(back) && Game.Slots.Count == 1 && Game.Slots[0] == back.Kind,
                 "pick only the hidden toy");
-            if (xray) { Click(hud.TopPoint(new(594,222))); await Frames(3); }
             Expect(!front.IsGhost, "foreground restored");
             Click(hud.BottomPoint(new(100,1130)));
             foreach (var t in toys) t.Freeze = false;
             await Frames(55);
             Expect(toys.Count == 90 && Game.Slots.Count == 0, "undo after penetration");
-            GD.Print(xray ? "X-ray pick passed" : "Long press pick passed");
+            GD.Print("Long press pick passed");
         }
         try
         {
@@ -162,15 +151,8 @@ public partial class Table
             await Frames(10);
             Expect(yaw > 15 && pitch < 40 && toys.Count == 90, "drag changes perspective without picking");
             Snapshot("orbit");
-            Click(hud.TopPoint(new(594,222)));
-            await Frames(10);
-            Expect(Xray && toys.All(t => Large(t) == t.IsGhost), "xray visibility");
-            Snapshot("xray");
-            Click(hud.TopPoint(new(594,222)));
-            await Frames(5);
             yaw = 0; pitch = DefaultPitch; AimCamera();
-            await CheckPicking(false);
-            await CheckPicking(true);
+            await CheckPicking();
             if (OS.GetCmdlineUserArgs().Contains("--preview")) { GetTree().Quit(); return; }
             Click(hud.TopPoint(new(610,80)));
             var time = Game.Time;

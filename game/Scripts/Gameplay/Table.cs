@@ -185,7 +185,6 @@ public partial class Table : Node3D
         foreach (var toy in toys)
             if ((toy.Position - hit.Position).Length() < (toy.Radius + hit.Radius) * 1.4f)
                 toy.Sleeping = false;
-        if (Xray && !toys.Any(t => !Large(t))) ToggleXray();
         Tone(440 + Game.Slots.Count * 49);
     }
 

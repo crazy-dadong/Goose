@@ -18,7 +18,7 @@ public partial class Hud : Node2D
     const string Lilac = "d1c3ff", Snow = "ffffff", Coral = "cf4b30";
     static readonly string[] ToolNames = ["撤回", "颠盆", "移出", "洗牌"];
     Screen drawnMode;
-    (Screen mode, int stage, int time, int cd, int slots, int matched, bool xray, bool muted) last;
+    (Screen mode, int stage, int time, int cd, int slots, int matched, bool muted) last;
     float flight, burst, clock;
     Vector2 from, to;
     int kind;
@@ -44,8 +44,7 @@ public partial class Hud : Node2D
     public Vector2 BottomPoint(Vector2 design) => bottom + design * fit;
     public Vector2 ModalPoint(Vector2 design) => modal + design * fit;
     public bool InPlayArea(Vector2 point) =>
-        point.Y > top.Y + 168 * fit && point.Y < bottom.Y + 897 * fit &&
-        !new Rect2(498, 193, 192, 63).HasPoint((point - top) / fit);
+        point.Y > top.Y + 168 * fit && point.Y < bottom.Y + 897 * fit;
     void Anchor(Vector2 offset)
     {
         origin = offset;
@@ -70,7 +69,7 @@ public partial class Hud : Node2D
         clock += (float)delta;
         var game = Table.Game;
         var current = (Table.Mode, Table.Stage, (int)Math.Ceiling(game.Time), (int)Math.Ceiling(Table.Cooldown),
-            game.Slots.Count, game.Matched, Table.Xray, Table.Muted);
+            game.Slots.Count, game.Matched, Table.Muted);
         // A stationary HUD reuses its canvas draw commands between timer ticks.
         if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0) QueueRedraw();
         last = current;
@@ -126,7 +125,7 @@ public partial class Hud : Node2D
         string lip = color switch
         {
             Gold => "e29531", Mint => "3ba894", Lilac => "9484ce",
-            Cream => "daaf72", "137f89" => "155664", _ => "99ada9"
+            Cream => "daaf72", _ => "99ada9"
         };
         Box(x, y + 5, w, h, r, lip, lip, 1, 7);
         Box(x, y, w, h, r, color, "ffffffe0", 3);
@@ -256,13 +255,6 @@ public partial class Hud : Node2D
             Box(67, 118, fill - 6, 6, 3, "7ae6be");
         }
         Label($"{g.Matched} / {level.Sets} 组", 597, 125, 22);
-        Button(498, 193, 192, 58, "", Table.Xray ? "137f89" : Cream, Table.ToggleXray);
-        string eye = Table.Xray ? Cream : Ink;
-        var x = Table.Xray ? 539 : 561;
-        DrawArc(new(x, 232), 23, -2.6f, -.54f, 24, new Color(eye), 4, true);
-        DrawArc(new(x, 212), 23, .54f, 2.6f, 24, new Color(eye), 4, true);
-        Dot(x, 222, 7, eye);
-        Label(Table.Xray ? "退出透视" : "透视", 618, 222, 25, eye);
     }
     void ToolIcon(int id, int x, int y, string ink)
     {
@@ -334,8 +326,7 @@ public partial class Hud : Node2D
             Label(i == 1 ? (enabled ? "∞" : counts[i] + "s") : counts[i].ToString(), x + 130, 1088, 21, Cream);
         }
         bool full = g.Slots.Count == 6;
-        string hint = full ? "只剩一格！凑齐三只或使用道具" : Table.Xray ?
-            "大玩具已透明，点选下方小玩具" : "拖动转视角  ·  长按穿透拾取  ·  点透视看小玩具";
+        string hint = full ? "只剩一格！凑齐三只或使用道具" : "拖动转视角  ·  长按穿透拾取";
         Box(57, 1207, 606, 54, 27, full ? "af402aee" : "143e49dd", "ffffff77", 2);
         Label(hint, 360, 1234, 23, Cream);
     }

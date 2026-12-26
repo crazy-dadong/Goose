@@ -1,0 +1,41 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <IsTestProject>true</IsTestProject>
+        <Nullable>enable</Nullable>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+        <RunSettingsFilePath>$(MSBuildProjectDirectory)/gameplay.local.runsettings</RunSettingsFilePath>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+        <PackageReference Include="gdUnit4.api" Version="5.1.0-rc7" />
+        <PackageReference Include="gdUnit4.test.adapter" Version="3.2.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- 启动器只负责转交 Godot 调用，不需要把它的程序集复制进测试输出。 -->
+        <ProjectReference Include="../GodotTestLauncher/GodotTestLauncher.csproj" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <ItemGroup><Compile Include="../../game/Scripts/Core/*.cs" Link="Core/%(Filename)%(Extension)" /></ItemGroup>
+
+    <!-- 只在外层构建时生成本机配置。适配器自己会再执行 dotnet build，
+         此时 GOOSE_GODOT_BIN 有值且 GODOT_BIN 已指向启动器，不能写回配置。
+         若本次构建没有拿到 GODOT_BIN（例如 Rider 启动后才设置环境变量），保留已有配置。 -->
+    <Target Name="PrepareGodotTestSettings" AfterTargets="Build"
+            Condition="'$(GOOSE_GODOT_BIN)' == '' and '$(DesignTimeBuild)' != 'true'">
+        <PropertyGroup>
+            <LauncherName>GodotTestLauncher</LauncherName>
+            <LauncherName Condition="'$(OS)' == 'Windows_NT'">GodotTestLauncher.exe</LauncherName>
+            <LauncherPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../GodotTestLauncher/bin/$(Configuration)/net10.0/$(LauncherName)'))</LauncherPath>
+        </PropertyGroup>
+        <Error Condition="'$(GODOT_BIN)' == '' and !Exists('$(RunSettingsFilePath)')"
+               Text="未设置 GODOT_BIN。请把它设为 Godot 4.8 .NET 可执行文件的完整路径（例如 Godot_v4.8-stable_mono_win64.exe），设置后重启 Rider 或终端并重新构建测试工程。" />
+        <Message Condition="'$(GODOT_BIN)' == '' and Exists('$(RunSettingsFilePath)')"
+                 Importance="high" Text="未设置 GODOT_BIN，沿用已有的 gameplay.local.runsettings。" />
+        <Copy Condition="'$(GODOT_BIN)' != ''" SourceFiles="gameplay.runsettings" DestinationFiles="$(RunSettingsFilePath)" />
+        <XmlPoke Condition="'$(GODOT_BIN)' != ''" XmlInputPath="$(RunSettingsFilePath)" Query="/RunSettings/RunConfiguration/EnvironmentVariables/GOOSE_GODOT_BIN" Value="$(GODOT_BIN)" />
+        <XmlPoke Condition="'$(GODOT_BIN)' != ''" XmlInputPath="$(RunSettingsFilePath)" Query="/RunSettings/RunConfiguration/EnvironmentVariables/GODOT_BIN" Value="$(LauncherPath)" />
+    </Target>
+</Project>

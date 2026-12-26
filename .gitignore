@@ -1,0 +1,11 @@
+.godot/
+.idea/
+bin/
+obj/
+work/
+builds/
+*.local.runsettings
+gdunit4_testadapter_v5/
+TestResults/
+*.DotSettings.user
+builds

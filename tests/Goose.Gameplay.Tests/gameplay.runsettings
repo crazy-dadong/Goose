@@ -1,0 +1,13 @@
+<RunSettings>
+    <RunConfiguration>
+        <TreatNoTestsAsError>true</TreatNoTestsAsError>
+        <!-- 构建时将本模板复制为 gameplay.local.runsettings，再填入本机路径。 -->
+        <EnvironmentVariables>
+            <GOOSE_GODOT_BIN />
+            <GODOT_BIN />
+        </EnvironmentVariables>
+    </RunConfiguration>
+    <GdUnit4>
+        <Parameters>--headless</Parameters>
+    </GdUnit4>
+</RunSettings>

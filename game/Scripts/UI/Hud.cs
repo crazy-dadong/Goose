@@ -1,0 +1,391 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using Goose.Core;
+using Goose.Gameplay;
+using Goose.Items;
+using Screen = Goose.Gameplay.Table.Screen;
+
+namespace Goose.UI;
+
+public partial class Hud : Node2D
+{
+    public Table Table = null!;
+    readonly SystemFont font = new() { FontNames = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Arial"], FontWeight = 700 };
+    readonly List<(Rect2 rect, Action action)> buttons = new();
+    readonly Dictionary<(string fill, int radius, string rim, int border, int shadow), StyleBoxFlat> styles = new();
+    const string Ink = "174c56", Cream = "fff9e8", Gold = "ffce52", Mint = "80e6cd";
+    const string Lilac = "d1c3ff", Snow = "ffffff", Coral = "cf4b30";
+    static readonly string[] ToolNames = ["撤回", "颠盆", "移出", "洗牌"];
+    Screen drawnMode;
+    (Screen mode, int stage, int time, int cd, int slots, int matched, bool xray, bool muted) last;
+    float flight, burst, clock;
+    Vector2 from, to;
+    int kind;
+    Rect2 viewport = new(0, 0, 720, 1280);
+    Vector2 top, bottom, modal, origin;
+    float fit = 1;
+
+    // Drawing and hit-testing both use these three anchors. The model camera
+    // and flight animation use the full viewport, including extra height.
+    public float Layout(Rect2 view, Rect2 safe)
+    {
+        viewport = view;
+        fit = Mathf.Min(safe.Size.X / 720, safe.Size.Y / 1280);
+        float x = safe.GetCenter().X - 360 * fit;
+        top = new(x, safe.Position.Y);
+        bottom = new(x, safe.End.Y - 1280 * fit);
+        modal = (top + bottom) * .5f;
+        buttons.Clear();
+        QueueRedraw();
+        return fit;
+    }
+    public Vector2 TopPoint(Vector2 design) => top + design * fit;
+    public Vector2 BottomPoint(Vector2 design) => bottom + design * fit;
+    public Vector2 ModalPoint(Vector2 design) => modal + design * fit;
+    public bool InPlayArea(Vector2 point) =>
+        point.Y > top.Y + 168 * fit && point.Y < bottom.Y + 897 * fit &&
+        !new Rect2(498, 193, 192, 63).HasPoint((point - top) / fit);
+    void Anchor(Vector2 offset)
+    {
+        origin = offset;
+        DrawSetTransform(origin, 0, Vector2.One * fit);
+    }
+    public void Reset()
+    {
+        flight = burst = 0;
+        buttons.Clear();
+        QueueRedraw();
+    }
+    public void Burst() => burst = .56f;
+    public void Fly(int id, Vector2 start, int slot)
+    {
+        kind = id;
+        from = start;
+        to = new(84 + 92 * slot, 975);
+        flight = .14f;
+    }
+    public override void _Process(double delta)
+    {
+        clock += (float)delta;
+        var game = Table.Game;
+        var current = (Table.Mode, Table.Stage, (int)Math.Ceiling(game.Time), (int)Math.Ceiling(Table.Cooldown),
+            game.Slots.Count, game.Matched, Table.Xray, Table.Muted);
+        // A stationary HUD reuses its canvas draw commands between timer ticks.
+        if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0) QueueRedraw();
+        last = current;
+        flight -= (float)delta;
+        burst -= (float)delta;
+    }
+    public bool Click(Vector2 p)
+    {
+        if (drawnMode != Table.Mode) return true;
+        foreach (var b in buttons)
+            if (b.rect.HasPoint(p)) { b.action(); QueueRedraw(); return true; }
+        return Table.Mode != Screen.Play || !InPlayArea(p);
+    }
+    void Dot(float x, float y, float r, string c) => DrawCircle(new(x, y), r, new Color(c), true, -1, true);
+    void Line(float x, float y, float u, float v, float w, string c = Ink)
+    {
+        DrawLine(new(x, y), new(u, v), new Color(c), w, true);
+        Dot(x, y, w / 2, c);
+        Dot(u, v, w / 2, c);
+    }
+    void Box(float x, float y, float w, float h, float r, string fill, string rim = Snow, int border = 0, int shadow = 0)
+    {
+        int radius = Mathf.RoundToInt(r);
+        var key = (fill, radius, rim, border, shadow);
+        if (!styles.TryGetValue(key, out var style))
+        {
+            style = new StyleBoxFlat
+            {
+                BgColor = new Color(fill), BorderColor = new Color(rim), CornerDetail = 12,
+                ShadowSize = shadow, ShadowColor = new Color("12374248"), ShadowOffset = new Vector2(0, shadow * .55f)
+            };
+            style.SetCornerRadiusAll(radius);
+            style.SetBorderWidthAll(border);
+            styles[key] = style;
+        }
+        DrawStyleBox(style, new Rect2(x, y, w, h));
+    }
+    void Panel(int x, int y, int w, int h, string color, int radius = 34)
+    {
+        Box(x, y + 6, w, h, radius, "e1b87d", "af794d", 2, 12);
+        Box(x, y, w, h, radius, color, Snow, 4);
+        Box(x + 7, y + 7, w - 14, h - 14, radius - 6, "00000000", "f4dda9", 2);
+    }
+    void Label(string s, float x, float y, int size, string color = Ink, int stroke = 0, string edge = Cream)
+    {
+        var pos = new Vector2(x - font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X / 2, y + (font.GetAscent(size) - font.GetDescent(size)) / 2);
+        if (stroke > 0) DrawStringOutline(font, pos.Round(), s, HorizontalAlignment.Left, -1, size, stroke, new Color(edge));
+        DrawString(font, pos.Round(), s, HorizontalAlignment.Left, -1, size, new Color(color));
+    }
+    void Button(int x, int y, int w, int h, string text, string color, Action act, int size = 29)
+    {
+        int r = Math.Min(32, h / 2);
+        string lip = color switch
+        {
+            Gold => "e29531", Mint => "3ba894", Lilac => "9484ce",
+            Cream => "daaf72", "137f89" => "155664", _ => "99ada9"
+        };
+        Box(x, y + 5, w, h, r, lip, lip, 1, 7);
+        Box(x, y, w, h, r, color, "ffffffe0", 3);
+        Box(x + 9, y + 6, w - 18, h * .42f, r - 7, "ffffff36");
+        if (text.Length != 0) Label(text, x + w / 2, y + h / 2, size);
+        buttons.Add((new Rect2(origin + new Vector2(x, y) * fit, new Vector2(w, h + 5) * fit), act));
+    }
+    Texture2D icons = null!;
+    const int PortraitSize = 320;
+    static readonly Vector3[] PortraitAngles =
+    [
+        new(24,43,0), new(31,29,0), new(13,15,0), new(45,20,0), new(9,19,-12),
+        new(19,39,0), new(15,62,0), new(12,17,0), new(12,17,0)
+    ];
+    // Bake all nine portraits in one isolated viewport, once per game session.
+    public void MakeIcons(Dictionary<string, Mesh> shapes)
+    {
+        var atlas = new SubViewport
+        {
+            Size = Vector2I.One * (3 * PortraitSize), OwnWorld3D = true, TransparentBg = true,
+            Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.Once
+        };
+        AddChild(atlas);
+        atlas.AddChild(new Camera3D
+        {
+            Position = new Vector3(0, 0, 6), Projection = Camera3D.ProjectionType.Orthogonal,
+            Size = 7.2f, Environment = new Godot.Environment
+            {
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = Colors.White, AmbientLightEnergy = .68f
+            }
+        });
+        atlas.AddChild(new DirectionalLight3D { RotationDegrees = new(-38, -32, 0), LightEnergy = 1.15f });
+        for (int i = 0; i < PortraitAngles.Length; i++)
+        {
+            // Fit the rotated silhouette, including propellers, wings and long ears.
+            var model = Toy.Model(i, shapes);
+            var rotation = Basis.FromEuler(PortraitAngles[i] * (Mathf.Pi / 180));
+            var vertices = model.GetFaces();
+            var bounds = new Aabb(rotation * vertices[0], Vector3.Zero);
+            foreach (var vertex in vertices) bounds = bounds.Expand(rotation * vertex);
+            float size = 2.08f / Mathf.Max(bounds.Size.X, bounds.Size.Y);
+            Vector3 center = new(2.4f * (i % 3 - 1), 2.4f * (1 - i / 3), 0);
+            atlas.AddChild(new MeshInstance3D
+            {
+                Mesh = model,
+                Transform = new Transform3D(rotation.Scaled(Vector3.One * size), center - bounds.GetCenter() * size)
+            });
+        }
+        icons = atlas.GetTexture();
+    }
+    void Face(int id, float x, float y, float r) => DrawPortrait(this, id, new(x, y), r);
+    public void DrawPortrait(CanvasItem canvas, int id, Vector2 position, float r)
+    {
+        float s = r * 1.21f;
+        var source = new Rect2(PortraitSize * (id % 3), PortraitSize * (id / 3), PortraitSize, PortraitSize);
+        canvas.DrawTextureRectRegion(icons, new Rect2(position.X - s, position.Y - s, 2 * s, 2 * s), source);
+    }
+    void Sparkle(float x, float y, float r)
+    {
+        DrawColoredPolygon([new(x, y - r), new(x + r * .25f, y - r * .25f), new(x + r * .8f, y),
+            new(x + r * .25f, y + r * .25f), new(x, y + r), new(x - r * .25f, y + r * .25f),
+            new(x - r * .8f, y), new(x - r * .25f, y - r * .25f)], new Color("ffb936"));
+    }
+    void Menu()
+    {
+        const string title = "泡泡捞捞";
+        // Paint the lower title edge first so the characters read as a single embossed logo.
+        for (int layer = 0; layer < 2; layer++)
+        for (int i = 0; i < title.Length; i++)
+        {
+            float x = 247 + i * 90, y = 85 + (i == 1 || i == 2 ? -6 : 2);
+            var letter = title[i].ToString();
+            if (layer == 0) Label(letter, x, y + 7, 85, Ink, 19, Ink);
+            else Label(letter, x, y, 85, i < 2 ? "128c93" : "ed8a28", 13);
+        }
+        Face(0, 134, 86 + 4 * Mathf.Sin(clock * 2.4f), 56);
+        Sparkle(83, 42, 13);
+        Sparkle(178, 27, 8);
+        Button(604, 30, 90, 58, Table.Muted ? "静音" : "音效", Cream, Table.ToggleMute, 22);
+        Box(133, 155, 454, 48, 24, "17505bea", "ffffffdb", 2, 5);
+        Label("集齐三只相同玩具，送它们回家", 360, 179, 25, Cream);
+        Anchor(bottom);
+        Panel(31, 890, 658, 352, Cream, 40);
+        Label("选择浴场", 360, 931, 31);
+        Sparkle(268, 931, 12);
+        Sparkle(452, 931, 12);
+        for (int i = 0; i < Level.All.Length; i++)
+        {
+            int index = i;
+            var l = Level.All[i];
+            int y = 968 + 84 * i;
+            Button(58, y, 604, 68, "", i == 0 ? Gold : i == 1 ? Mint : Lilac, () => Table.Start(index));
+            Dot(101, y + 34, 25, "ffffffb7");
+            Label($"0{i + 1}", 101, y + 34, 23);
+            Label(l.Name, 222, y + 34, 29);
+            Label($"{l.Sets * 3} 只", 424, y + 34, 24);
+            Box(497, y + 10, 151, 48, 24, "fffcf0e0");
+            Label((Table.Cleared & (1 << i)) != 0 ? "再玩" : "开始", 558, y + 34, 23);
+            Line(606, y + 26, 615, y + 34, 4);
+            Line(606, y + 42, 615, y + 34, 4);
+        }
+    }
+    void Status(int seconds)
+    {
+        var g = Table.Game;
+        var level = Table.LevelInfo;
+        Panel(31, 27, 658, 129, Cream, 39);
+        Box(59, 51, 64, 46, 23, Gold);
+        Label($"0{Table.Stage + 1}", 91, 74, 25);
+        Label(level.Name, 208, 73, 31);
+        string timerColor = seconds < 20 ? Coral : Ink;
+        Dot(350, 74, 17, timerColor);
+        Dot(350, 74, 13, Cream);
+        Line(350, 74, 350, 65, 3, timerColor);
+        Line(350, 74, 357, 78, 3, timerColor);
+        Label($"{seconds / 60:00}:{seconds % 60:00}", 448, 72, 41, timerColor);
+        Button(551, 45, 108, 54, "", Gold, () => Table.Pause(true));
+        Box(571, 62, 5, 20, 2, Ink);
+        Box(580, 62, 5, 20, 2, Ink);
+        Label("暂停", 619, 72, 22);
+        Box(64, 116, 450, 19, 10, "ceddd6", "bbd2ca", 2);
+        if (g.Matched > 0)
+        {
+            float fill = 450f * g.Matched / level.Sets;
+            Box(64, 116, fill, 19, 9, "25b494");
+            Box(67, 118, fill - 6, 6, 3, "7ae6be");
+        }
+        Label($"{g.Matched} / {level.Sets} 组", 597, 125, 22);
+        Button(498, 193, 192, 58, "", Table.Xray ? "137f89" : Cream, Table.ToggleXray);
+        string eye = Table.Xray ? Cream : Ink;
+        var x = Table.Xray ? 539 : 561;
+        DrawArc(new(x, 232), 23, -2.6f, -.54f, 24, new Color(eye), 4, true);
+        DrawArc(new(x, 212), 23, .54f, 2.6f, 24, new Color(eye), 4, true);
+        Dot(x, 222, 7, eye);
+        Label(Table.Xray ? "退出透视" : "透视", 618, 222, 25, eye);
+    }
+    void ToolIcon(int id, int x, int y, string ink)
+    {
+        void Stroke(int a, int b, int c, int d) => Line(x + a, y + b, x + c, y + d, 4.5f, ink);
+        switch (id)
+        {
+            case 0:
+                Stroke(-16, -7, -6, -16);
+                Stroke(-16, -7, -6, 2);
+                Stroke(-16, -7, 4, -7);
+                DrawArc(new(x + 4, y + 4), 11, -Mathf.Pi / 2, Mathf.Pi / 2, 24, new Color(ink), 4.5f, true);
+                Stroke(-8, 15, 4, 15);
+                break;
+            case 1:
+                DrawArc(new(x, y), 15, .12f, Mathf.Pi - .12f, 24, new Color(ink), 4.5f, true);
+                Stroke(-17, 1, 17, 1);
+                Stroke(0, -19, 0, -6);
+                Stroke(-7, -12, 0, -19);
+                Stroke(7, -12, 0, -19);
+                break;
+            case 2:
+                Stroke(-15, -2, -15, 14);
+                Stroke(-15, 14, 15, 14);
+                Stroke(15, 14, 15, -2);
+                Stroke(0, 5, 0, -15);
+                Stroke(-8, -7, 0, -15);
+                Stroke(8, -7, 0, -15);
+                break;
+            case 3:
+                Stroke(-16, -10, -8, -10);
+                Stroke(-8, -10, 8, 10);
+                Stroke(8, 10, 16, 10);
+                Stroke(-16, 10, -8, 10);
+                Stroke(-8, 10, -5, 6);
+                Stroke(5, -6, 8, -10);
+                Stroke(8, -10, 16, -10);
+                Stroke(11, -15, 16, -10);
+                Stroke(11, -5, 16, -10);
+                Stroke(11, 5, 16, 10);
+                Stroke(11, 15, 16, 10);
+                break;
+        }
+    }
+    void Tray()
+    {
+        var g = Table.Game;
+        Panel(18, 905, 684, 140, Cream, 36);
+        for (int i = 0; i < 7; i++)
+        {
+            int x = 84 + 92 * i;
+            Box(x - 42, 929, 84, 95, 24, Snow);
+            Box(x - 42, 928, 84, 92, 24, i == 6 ? "efb77c" : "9bc5bf");
+            Box(x - 42, 934, 84, 86, 24, i == 6 ? "ffe3b5" : "d7ece5");
+            if (i < g.Slots.Count) Face(g.Slots[i], x, 978, 35);
+            else Dot(x, 977, 5, i == 6 ? "e3a05e" : "a4cbc3");
+        }
+        ReadOnlySpan<int> counts = [g.Undos, (int)Math.Ceiling(Table.Cooldown), g.Returns, g.Shuffles];
+        for (int i = 0; i < 4; i++)
+        {
+            int id = i, x = 23 + 172 * i;
+            bool enabled = i == 1 ? counts[i] == 0 : counts[i] > 0 && (i == 3 || g.Slots.Count > 0);
+            string color = enabled ? i == 1 ? Gold : i == 3 ? Lilac : Mint : "e1ebe5";
+            string ink = enabled ? Ink : "627c7c";
+            Button(x, 1084, 156, 94, "", color, () => Table.Tool(id));
+            ToolIcon(i, x + 42, 1132, ink);
+            Label(ToolNames[i], x + 104, 1132, 28, ink);
+            Dot(x + 130, 1088, 22, Cream);
+            Dot(x + 130, 1088, 19, ink);
+            Label(i == 1 ? (enabled ? "∞" : counts[i] + "s") : counts[i].ToString(), x + 130, 1088, 21, Cream);
+        }
+        bool full = g.Slots.Count == 6;
+        string hint = full ? "只剩一格！凑齐三只或使用道具" : Table.Xray ?
+            "大玩具已透明，点选下方小玩具" : "拖动转视角  ·  长按穿透拾取  ·  点透视看小玩具";
+        Box(57, 1207, 606, 54, 27, full ? "af402aee" : "143e49dd", "ffffff77", 2);
+        Label(hint, 360, 1234, 23, Cream);
+    }
+    public override void _Draw()
+    {
+        drawnMode = Table.Mode;
+        buttons.Clear();
+        Anchor(top);
+        if (Table.Mode == Screen.Menu) { Menu(); return; }
+        var g = Table.Game;
+        int seconds = (int)Math.Ceiling(g.Time);
+        Status(seconds);
+        Anchor(bottom);
+        Tray();
+        if (flight > 0)
+        {
+            float t = 1 - flight / .14f;
+            var p = ((from - bottom) / fit).Lerp(to, t) - Vector2.Down * 65 * Mathf.Sin(t * Mathf.Pi);
+            Face(kind, p.X, p.Y, 42 - 6 * t);
+        }
+        if (burst > 0)
+        {
+            float t = 1 - burst / .56f;
+            for (int i = 0; i < 18; i++)
+            {
+                var v = Vector2.Right.Rotated(i * 2.4f) * t * 128;
+                Dot(360 + v.X, 948 + v.Y, 9 * (1 - t), i % 2 == 0 ? Gold : Mint);
+            }
+            Label("消除 +1", 360, 915 - 70 * t, 34, Ink, 9);
+        }
+        if (Table.Mode == Screen.Play) return;
+        buttons.Clear();
+        DrawSetTransformMatrix(Transform2D.Identity);
+        DrawRect(viewport, new Color("0b334baa"));
+        Anchor(modal);
+        Panel(72, 366, 576, 550, Cream, 42);
+        bool pause = Table.Mode == Screen.Pause, won = g.State == Outcome.Won;
+        Face(won ? 0 : 4, 360, 362, 70);
+        Label(pause ? "休息一下" : won ? "全部回家啦！" : g.State == Outcome.Full ? "收纳槽满了" : "时间到啦", 360, 503, 51);
+        Label($"已消除 {g.Matched} 组   ·   剩余 {seconds} 秒", 360, 574, 26);
+        bool next = won && Table.Stage + 1 < Level.All.Length;
+        Button(132, 629, 456, 79, pause ? "继续游戏" : next ? "下一关" : "再玩一次", Gold, () =>
+        {
+            if (pause) Table.Pause(false); else Table.Start(Table.Stage + (next ? 1 : 0));
+        });
+        Button(132, 744, 216, 75, "返回选关", Mint, () => Table.Start(0, true), 26);
+        Button(372, 744, 216, 75, pause || next ? "重新开始" : Table.Muted ? "开启音效" : "关闭音效", Mint, () =>
+        {
+            if (pause || next) Table.Start(Table.Stage); else Table.ToggleMute();
+        }, 26);
+        Label("撤回最后一只  ·  移出末尾三只", 360, 866, 22);
+    }
+}

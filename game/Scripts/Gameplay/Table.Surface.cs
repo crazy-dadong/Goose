@@ -10,6 +10,13 @@ public partial class Table
     readonly record struct Lift(Toy Toy, Vector2 Point, float StartY, float EndY, float Duration, float Reach);
     readonly List<Lift> rising = new();
 
+    float PlacementLimit(Vector2 direction, float inset)
+    {
+        if (!NewYear) return Bath.Radius - inset;
+        return Mathf.Min((NewYearRoom.HalfWidth - inset) / Mathf.Max(.001f, Mathf.Abs(direction.X)),
+            (NewYearRoom.HalfDepth - inset) / Mathf.Max(.001f, Mathf.Abs(direction.Y)));
+    }
+
     void FillPile(int[] deck)
     {
         // Sample a low landing site on the current pile. This is a placement
@@ -18,30 +25,31 @@ public partial class Table
         var placed = new List<(Vector3 pos, float radius, float top)>(deck.Length);
         // Some small pieces start below the big ones. Their tips can be
         // spotted between the layers even while their centres are hidden.
-        var order = deck.OrderBy(k => random.NextSingle() - Sizes[k] * .45f);
+        var order = deck.OrderBy(k => random.NextSingle() - (NewYear ? FestivalSizes[k] : Sizes[k]) * .45f);
         int baseCount = deck.Length >= 30 ? deck.Length * 2 / 3 : deck.Length;
         foreach (int kind in order)
         {
             var toy = CreateToy(kind);
-            if (placed.Count + submerged.Count >= baseCount && Sizes[kind] <= .8f)
+            if (placed.Count + submerged.Count >= baseCount && (NewYear ? FestivalSizes[kind] <= 1f : Sizes[kind] <= .8f))
             {
                 submerged.Add(toy);
                 continue;
             }
             var (bottom, top, reach) = hulls[kind].Extents(toy.Basis);
-            float radius = (toy.Radius + reach) * .44f;
+            float radius = (toy.Radius + reach) * (NewYear ? .391f : .44f);
             float score = float.PositiveInfinity;
             var best = Vector3.Zero;
             float rotation = random.NextSingle() * Mathf.Tau;
             for (int i = 0; i < 72; i++)
             {
-                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * (Bath.Radius - .14f - reach);
-                var p = Vector3.Right.Rotated(Vector3.Up, rotation + i * 2.39996f) * distance;
+                var direction = Vector2.Right.Rotated(-rotation - i * 2.39996f);
+                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * PlacementLimit(direction, .14f + reach);
+                var p = direction * distance;
                 float y = SupportHeight(toy) + bottom + .035f;
                 foreach (var other in placed)
                 {
                     float gap = radius + other.radius;
-                    float x = p.X - other.pos.X, z = p.Z - other.pos.Z;
+                    float x = p.X - other.pos.X, z = p.Y - other.pos.Z;
                     float overlap = gap * gap - x * x - z * z;
                     if (overlap <= 0) continue;
                     y = Mathf.Max(y, other.pos.Y + (bottom + other.top) * Mathf.Sqrt(overlap) / gap);
@@ -49,10 +57,10 @@ public partial class Table
                 // Start inside the play area instead of dropping the last
                 // layer from behind the HUD. It will press up from below.
                 if (y + top > 8.4f - distance * .42f) continue;
-                float rank = y + .34f * distance + random.NextSingle() * .14f;
+                float rank = y + (NewYear ? .68f : .34f) * distance + random.NextSingle() * .14f;
                 if (rank >= score) continue;
                 score = rank;
-                best = new Vector3(p.X, y, p.Z);
+                best = new Vector3(p.X, y, p.Y);
             }
             if (float.IsPositiveInfinity(score))
             {
@@ -89,7 +97,7 @@ public partial class Table
                      .OrderByDescending(x => x.extents.reach))
         {
             var (bottom, top, reach) = bounds;
-            float from = SupportY - top - .08f;
+            float from = PlayFloorY - top - .08f;
             float to = SupportHeight(toy) + bottom + .035f;
             float duration = .5f + .23f * (to - from);
             var scheduled = rising.OrderBy(lift => lift.Toy.RiseTime - lift.Duration).ToArray();
@@ -99,9 +107,11 @@ public partial class Table
             float angle = random.NextSingle() * Mathf.Tau;
             for (int i = 0; i < 70; i++)
             {
-                float distance = (Bath.Radius - .2f - reach) * (i < 64 ? Mathf.Sqrt((i + random.NextSingle()) / 64) : 1);
-                var point = Vector2.Right.Rotated(i < 64 ? angle + i * 2.39996f : turn + (i - 64) * Mathf.Tau / 6) * distance;
-                float gap = Bath.Radius - .1f - distance;
+                var direction = Vector2.Right.Rotated(i < 64 ? angle + i * 2.39996f : turn + (i - 64) * Mathf.Tau / 6);
+                float distance = PlacementLimit(direction, .2f + reach) * (i < 64 ? Mathf.Sqrt((i + random.NextSingle()) / 64) : 1);
+                var point = direction * distance;
+                float gap = NewYear ? Mathf.Min(NewYearRoom.HalfWidth - Mathf.Abs(point.X),
+                    NewYearRoom.HalfDepth - Mathf.Abs(point.Y)) - .1f : Bath.Radius - .1f - distance;
                 foreach (var other in lower)
                     gap = Mathf.Min(gap, point.DistanceTo(other.pos) - other.radius);
                 // Fit into gaps between lifts along overlapping paths.
@@ -148,7 +158,7 @@ public partial class Table
             float t = 1 - toy.RiseTime / lift.Duration;
             var p = toy.Position;
             float y = Mathf.Lerp(lift.StartY, lift.EndY, Mathf.SmoothStep(0, 1, t));
-            if (p.Y < Bath.WaterY && y >= Bath.WaterY) bath.Ripple(p);
+            if (!NewYear && p.Y < Bath.WaterY && y >= Bath.WaterY) bath.Ripple(p);
             p.Y = y;
             toy.Position = p;
             if (toy.RiseTime > 0) continue;

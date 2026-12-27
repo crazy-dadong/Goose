@@ -53,6 +53,14 @@ public sealed class ToyHull
         }
         switch (kind)
         {
+            case Toy.FestivalOffset + 9:
+            case Toy.FestivalOffset + 19:
+                for (int i = 0; i < 10; i++)
+                {
+                    var radial = Vector3.Back.Rotated(Vector3.Up, i*Mathf.Tau/10);
+                    Shell(v => v.Dot(radial) >= .94f * new Vector2(v.X, v.Z).Length());
+                }
+                break;
             case 0:
                 Shell(v => v.Y <= .04f || v.Z < -.7f);
                 Shell(v => v.Y >= -.1f && v.Z > -.28f);

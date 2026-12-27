@@ -9,13 +9,16 @@ public partial class Table
 {
     const float DefaultPitch = 55;
     const float Distance = 22.65f;
-    readonly Dictionary<int, (TriangleMesh mesh, float radiusSquared)> surfaces = new();
+    readonly Dictionary<int, (TriangleMesh body, TriangleMesh[] moving, float radiusSquared)> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
     float yaw, pitch, idleTime;
     float hoverCountdown;
     Toy? lit;
+
+    DirectionalLight3D keyLight = null!, fillLight = null!;
+    Godot.Environment lighting = null!;
 
     void SetupView()
     {
@@ -28,7 +31,7 @@ public partial class Table
         AddChild(camera);
         AddChild(new WorldEnvironment
         {
-            Environment = new Godot.Environment
+            Environment = lighting = new Godot.Environment
             {
                 BackgroundMode = Godot.Environment.BGMode.Sky,
                 Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial {
@@ -52,7 +55,7 @@ public partial class Table
                 AdjustmentSaturation = mobile ? 1.15f : 1f
             }
         });
-        AddChild(new DirectionalLight3D
+        AddChild(keyLight = new DirectionalLight3D
         {
             RotationDegrees = new(-49, -39, 0),
             LightColor = new Color("fff4e1"), LightEnergy = 1.49f,
@@ -64,7 +67,7 @@ public partial class Table
                 DirectionalLight3D.ShadowMode.Parallel4Splits,
             DirectionalShadowMaxDistance = mobile ? 33 : 39
         });
-        AddChild(new DirectionalLight3D
+        AddChild(fillLight = new DirectionalLight3D
         {
             RotationDegrees = new(-28, 143, 0), LightColor = new Color("d1fbff"),
             LightEnergy = .38f, LightSpecular = .75f
@@ -86,6 +89,7 @@ public partial class Table
         float b = Mathf.DegToRad(yaw);
         // Allow headroom for the top tier, especially on shorter displays.
         float distance = Distance + Mathf.Clamp((supply?.Limit ?? 0) - 30, 0, 30) * .075f;
+        if (NewYear) distance += 2.5f;
         camera.Position = Vector3.Up * Bath.WaterY +
             new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * distance;
         // Frame the basin above center, leaving room for the tray at the bottom
@@ -95,15 +99,26 @@ public partial class Table
 
     void RegisterToy(Toy toy)
     {
-        if (surfaces.ContainsKey(toy.Kind)) return;
-        var faces = toy.Visual.Mesh.GetFaces();
-        var triangles = new TriangleMesh();
-        triangles.CreateFromFaces(faces);
+        if (surfaces.ContainsKey(toy.ModelId)) return;
+        var faces = toy.PickMesh.GetFaces();
+        var body = new TriangleMesh();
+        var moving = new TriangleMesh[toy.Visual.GetChildCount()];
+        body.CreateFromFaces(moving.Length == 0 ? faces : toy.Visual.Mesh.GetFaces());
+        float motionReach = 0;
+        for (int i = 0; i < moving.Length; i++)
+        {
+            var part = toy.Visual.GetChild<MeshInstance3D>(i);
+            var triangles = part.Mesh.GetFaces();
+            moving[i] = new TriangleMesh();
+            moving[i].CreateFromFaces(triangles);
+            foreach (var vertex in triangles)
+                motionReach = Mathf.Max(motionReach, part.Position.Length() + vertex.Length());
+        }
         // Wings, ears and tails extend past the nominal physics radius.
-        float radiusSquared = 0;
+        float radiusSquared = motionReach * motionReach;
         foreach (var vertex in faces)
             radiusSquared = Math.Max(radiusSquared, vertex.LengthSquared());
-        surfaces.Add(toy.Kind, (triangles, radiusSquared * 1.001f));
+        surfaces.Add(toy.ModelId, (body, moving, radiusSquared * 1.001f));
     }
 
     // Each shared mesh has one spatial index. Transform the camera ray to the
@@ -118,7 +133,7 @@ public partial class Table
         foreach (var toy in toys)
         {
             var transform = toy.Visual.GlobalTransform;
-            var (mesh, radiusSquared) = surfaces[toy.Kind];
+            var (body, moving, radiusSquared) = surfaces[toy.ModelId];
             var basis = transform.Basis;
             float scaleSquared = Math.Max(basis.X.LengthSquared(), Math.Max(basis.Y.LengthSquared(), basis.Z.LengthSquared()));
             var offset = transform.Origin - origin;
@@ -127,12 +142,10 @@ public partial class Table
             // Skip an exact mesh query only if the entire sphere is behind
             // a confirmed hit. The open centre of a ring is never a hit.
             if (!collectHits && offset.Dot(ray) - Mathf.Sqrt(chordSquared) >= nearestDepth) continue;
-            var inverse = transform.AffineInverse();
-            using var result = mesh.IntersectRay(inverse * origin, (inverse.Basis * ray).Normalized());
-            if (result.Count == 0) continue;
-            var point = transform * result["position"].AsVector3();
-            if (point.Y < Bath.WaterY || BlockedByWall(origin, ray, point)) continue;
-            float depth = (point - origin).Dot(ray);
+            float depth = PickDepth(body, transform, origin, ray);
+            for (int i = 0; i < moving.Length; i++)
+                depth = Mathf.Min(depth, PickDepth(moving[i], toy.Visual.GetChild<Node3D>(i).GlobalTransform, origin, ray));
+            if (float.IsPositiveInfinity(depth)) continue;
             if (collectHits) hits.Add((toy, depth));
             if (depth >= nearestDepth) continue;
             nearestDepth = depth;
@@ -142,11 +155,24 @@ public partial class Table
         return nearest;
     }
 
-    // A ray to a point below the lip must enter through the open top.
-    static bool BlockedByWall(Vector3 origin, Vector3 ray, Vector3 point)
+    float PickDepth(TriangleMesh mesh, Transform3D transform, Vector3 origin, Vector3 ray)
     {
-        if (point.Y >= Bath.RimY || ray.Y >= 0) return false;
-        var p = origin + ray * ((Bath.RimY - origin.Y) / ray.Y);
+        var inverse = transform.AffineInverse();
+        using var result = mesh.IntersectRay(inverse * origin, (inverse.Basis * ray).Normalized());
+        if (result.Count == 0) return float.PositiveInfinity;
+        var point = transform * result["position"].AsVector3();
+        if (point.Y < (NewYear ? NewYearRoom.FloorY : Bath.WaterY) || BlockedByWall(origin, ray, point))
+            return float.PositiveInfinity;
+        return (point - origin).Dot(ray);
+    }
+
+    // A ray to a point below the lip must enter through the open top.
+    bool BlockedByWall(Vector3 origin, Vector3 ray, Vector3 point)
+    {
+        float rim = NewYear ? NewYearRoom.RimY : Bath.RimY;
+        if (point.Y >= rim || ray.Y >= 0) return false;
+        var p = origin + ray * ((rim - origin.Y) / ray.Y);
+        if (NewYear) return Mathf.Abs(p.X) > NewYearRoom.HalfWidth || Mathf.Abs(p.Z) > NewYearRoom.HalfDepth;
         return p.X * p.X + p.Z * p.Z > Bath.Radius * Bath.Radius;
     }
 

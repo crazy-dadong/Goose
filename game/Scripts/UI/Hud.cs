@@ -141,56 +141,75 @@ public partial class Hud : Node2D
         buttons.Add((new Rect2(origin + new Vector2(x, y) * fit, new Vector2(w, h + 5) * fit), act));
     }
     Texture2D icons = null!;
+    public Texture2D FestivalIcons { get; private set; } = null!;
     const int PortraitSize = 320;
     const int PortraitColumns = 4;
+    const int FestivalPortraitSize = 176;
+    const int FestivalPortraitColumns = 8;
     static readonly Vector3[] PortraitAngles =
     [
         new(24,43,0), new(31,29,0), new(13,15,0), new(45,20,0), new(9,19,-12),
         new(19,39,0), new(15,62,0), new(12,17,0), new(12,17,0), new(18,12,30)
     ];
     // Bake the portraits in one isolated viewport, once per game session.
-    public void MakeIcons(Dictionary<string, Mesh> shapes)
+    public void MakeIcons(Dictionary<string, Mesh> shapes) =>
+        icons = MakeAtlas(shapes, 0, PortraitAngles.Length, PortraitColumns, PortraitSize);
+
+    public void MakeFestivalIcons(Dictionary<string, Mesh> shapes) =>
+        FestivalIcons = MakeAtlas(shapes, Toy.FestivalOffset, Toy.FestivalNames.Length, FestivalPortraitColumns, FestivalPortraitSize);
+
+    Texture2D MakeAtlas(Dictionary<string, Mesh> shapes, int offset, int count, int columns, int cellSize)
     {
+        int rows = (count + columns - 1) / columns;
         var atlas = new SubViewport
         {
-            Size = new Vector2I(PortraitColumns, 3) * PortraitSize, OwnWorld3D = true, TransparentBg = true,
+            Size = new Vector2I(columns, rows) * cellSize, OwnWorld3D = true, TransparentBg = true,
             Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
         AddChild(atlas);
         atlas.AddChild(new Camera3D
         {
             Position = new Vector3(0, 0, 6), Projection = Camera3D.ProjectionType.Orthogonal,
-            Size = 7.2f, Environment = new Godot.Environment
+            Size = rows * 2.4f, Environment = new Godot.Environment
             {
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
                 AmbientLightColor = Colors.White, AmbientLightEnergy = .68f
             }
         });
         atlas.AddChild(new DirectionalLight3D { RotationDegrees = new(-38, -32, 0), LightEnergy = 1.15f });
-        for (int i = 0; i < PortraitAngles.Length; i++)
+        for (int i = 0; i < count; i++)
         {
             // Fit the rotated silhouette, including propellers, wings and long ears.
-            var model = Toy.Model(i, shapes);
-            var rotation = Basis.FromEuler(PortraitAngles[i] * (Mathf.Pi / 180));
+            var model = Toy.Model(i + offset, shapes);
+            var angle = offset == 0 ? PortraitAngles[i] : new Vector3(42, 23, -8);
+            var rotation = Basis.FromEuler(angle * (Mathf.Pi / 180));
             var vertices = model.GetFaces();
             var bounds = new Aabb(rotation * vertices[0], Vector3.Zero);
             foreach (var vertex in vertices) bounds = bounds.Expand(rotation * vertex);
             float size = 2.08f / Mathf.Max(bounds.Size.X, bounds.Size.Y);
-            Vector3 center = new(2.4f * (i % PortraitColumns - 1.5f), 2.4f * (1 - i / PortraitColumns), 0);
+            Vector3 center = new(2.4f * (i % columns - (columns - 1) * .5f),
+                2.4f * ((rows - 1) * .5f - i / columns), 0);
             atlas.AddChild(new MeshInstance3D
             {
                 Mesh = model,
                 Transform = new Transform3D(rotation.Scaled(Vector3.One * size), center - bounds.GetCenter() * size)
             });
         }
-        icons = atlas.GetTexture();
+        return atlas.GetTexture();
     }
     void Face(int id, float x, float y, float r) => DrawPortrait(this, id, new(x, y), r);
+    void ItemFace(int id, float x, float y, float r) =>
+        Face(id + (Table.NewYear ? Toy.FestivalOffset : 0), x, y, r);
     public void DrawPortrait(CanvasItem canvas, int id, Vector2 position, float r)
     {
         float s = r * 1.21f;
-        var source = new Rect2(PortraitSize * (id % PortraitColumns), PortraitSize * (id / PortraitColumns), PortraitSize, PortraitSize);
-        canvas.DrawTextureRectRegion(icons, new Rect2(position.X - s, position.Y - s, 2 * s, 2 * s), source);
+        bool festival = id >= Toy.FestivalOffset;
+        if (festival) id -= Toy.FestivalOffset;
+        int cellSize = festival ? FestivalPortraitSize : PortraitSize;
+        int columns = festival ? FestivalPortraitColumns : PortraitColumns;
+        var source = new Rect2(cellSize * (id % columns), cellSize * (id / columns), cellSize, cellSize);
+        canvas.DrawTextureRectRegion(festival ? FestivalIcons : icons,
+            new Rect2(position.X - s, position.Y - s, 2 * s, 2 * s), source);
     }
     void Sparkle(float x, float y, float r)
     {
@@ -217,20 +236,21 @@ public partial class Hud : Node2D
         Box(133, 155, 454, 48, 24, "17505bea", "ffffffdb", 2, 5);
         Label("集齐三只相同玩具，送它们回家", 360, 179, 25, Cream);
         Anchor(bottom);
-        Panel(31, 806, 658, 436, Cream, 40);
-        Label("选择浴场", 360, 847, 31);
-        Sparkle(268, 847, 12);
-        Sparkle(452, 847, 12);
+        Panel(31, 774, 658, 468, Cream, 40);
+        Label("选择关卡", 360, 816, 31);
+        Sparkle(268, 816, 12);
+        Sparkle(452, 816, 12);
         for (int i = 0; i < Level.All.Length; i++)
         {
             int index = i;
             var l = Level.All[i];
-            int y = 884 + 84 * i;
-            Button(58, y, 604, 68, "", i == 0 ? Gold : i == 2 ? Lilac : Mint, () => Table.Start(index));
+            int y = 850 + 74 * i;
+            Button(58, y, 604, 66, "", l.NewYear ? "ffafa0" : i == 0 ? Gold : i == 2 ? Lilac : Mint,
+                () => Table.Start(index));
             Dot(101, y + 34, 25, "ffffffb7");
             Label($"0{i + 1}", 101, y + 34, 23);
             Label(l.Name, 222, y + 34, 29);
-            Label(l.Endless ? "无限" : $"{l.Sets * 3} 只", 424, y + 34, 24);
+            Label(l.Endless ? "无限" : $"{l.Sets * 3} {(l.NewYear ? "件" : "只")}", 424, y + 34, 24);
             Box(497, y + 10, 151, 48, 24, "fffcf0e0");
             Label((Table.Cleared & (1 << i)) != 0 ? "再玩" : "开始", 558, y + 34, 23);
             Line(606, y + 26, 615, y + 34, 4);
@@ -260,12 +280,12 @@ public partial class Hud : Node2D
             Label($"已消除 {g.Matched} 组", 360, 125, 22);
             return;
         }
-        Box(64, 116, 450, 19, 10, "ceddd6", "bbd2ca", 2);
+        Box(64, 116, 450, 19, 10, Table.NewYear ? "f4dec1" : "ceddd6", Table.NewYear ? "e8bd92" : "bbd2ca", 2);
         if (g.Matched > 0)
         {
             float fill = 450f * g.Matched / level.Sets;
-            Box(64, 116, fill, 19, 9, "25b494");
-            Box(67, 118, fill - 6, 6, 3, "7ae6be");
+            Box(64, 116, fill, 19, 9, Table.NewYear ? "de3c34" : "25b494");
+            Box(67, 118, fill - 6, 6, 3, Table.NewYear ? "ff9262" : "7ae6be");
         }
         Label($"{g.Matched} / {level.Sets} 组", 597, 125, 22);
     }
@@ -314,15 +334,15 @@ public partial class Hud : Node2D
     void Tray()
     {
         var g = Table.Game;
-        Panel(18, 905, 684, 140, Cream, 36);
+        Panel(18, 905, 684, 140, Table.NewYear ? "931832" : Cream, 36);
         for (int i = 0; i < 7; i++)
         {
             int x = 84 + 92 * i;
             Box(x - 42, 929, 84, 95, 24, Snow);
-            Box(x - 42, 928, 84, 92, 24, i == 6 ? "efb77c" : "9bc5bf");
-            Box(x - 42, 934, 84, 86, 24, i == 6 ? "ffe3b5" : "d7ece5");
-            if (i < g.Slots.Count) Face(g.Slots[i], x, 978, 35);
-            else Dot(x, 977, 5, i == 6 ? "e3a05e" : "a4cbc3");
+            Box(x - 42, 928, 84, 92, 24, i == 6 ? "efb77c" : Table.NewYear ? "d79547" : "9bc5bf");
+            Box(x - 42, 934, 84, 86, 24, i == 6 ? "ffe3b5" : Table.NewYear ? "fff1d5" : "d7ece5");
+            if (i < g.Slots.Count) ItemFace(g.Slots[i], x, 978, 35);
+            else Dot(x, 977, 5, i == 6 ? "e3a05e" : Table.NewYear ? "eac18a" : "a4cbc3");
         }
         ReadOnlySpan<int> counts = [g.Undos, (int)Math.Ceiling(Table.Cooldown), g.Returns, g.Shuffles];
         for (int i = 0; i < 4; i++)
@@ -333,17 +353,18 @@ public partial class Hud : Node2D
             string ink = enabled ? Ink : "627c7c";
             Button(x, 1084, 156, 94, "", color, () => Table.Tool(id));
             ToolIcon(i, x + 42, 1132, ink);
-            Label(ToolNames[i], x + 104, 1132, 28, ink);
+            Label(i == 1 && Table.NewYear ? "摇箱" : ToolNames[i], x + 104, 1132, 28, ink);
             Dot(x + 130, 1088, 22, Cream);
             Dot(x + 130, 1088, 19, ink);
             Label(i == 1 ? (enabled ? "∞" : counts[i] + "s") : counts[i].ToString(), x + 130, 1088, 21, Cream);
         }
         bool full = g.Slots.Count == 6;
-        string hint = full ? "只剩一格！凑齐三只或使用道具" :
-            wave > 0 ? $"新一波！{waveCount} 只玩具浮上来啦" :
-            Table.LevelInfo.Endless || Table.Underwater > 0 ?
-            $"盆里和槽里共剩 {Table.RefillAt} 只时浮出新一批" : "最后一批  ·  拖动转视角";
-        Box(57, 1207, 606, 54, 27, full ? "af402aee" : "143e49dd", "ffffff77", 2);
+        string hint = full ? "只剩一格！凑齐三件或使用道具" :
+            wave > 0 ? (Table.NewYear ? $"又开出 {waveCount} 件年货！" : $"新一波！{waveCount} 只玩具浮上来啦") :
+            Table.LevelInfo.Endless || Table.Underwater > 0 ? (Table.NewYear ?
+            $"箱里和槽里共剩 {Table.RefillAt} 件时补货" : $"盆里和槽里共剩 {Table.RefillAt} 只时浮出新一批") :
+            "最后一批  ·  拖动转视角";
+        Box(57, 1207, 606, 54, 27, full ? "af402aee" : Table.NewYear ? "872c36ed" : "143e49dd", "ffffff77", 2);
         Label(hint, 360, 1234, 23, Cream);
     }
     public override void _Draw()
@@ -361,7 +382,7 @@ public partial class Hud : Node2D
         {
             float t = 1 - flight / .14f;
             var p = ((from - bottom) / fit).Lerp(to, t) - Vector2.Down * 65 * Mathf.Sin(t * Mathf.Pi);
-            Face(kind, p.X, p.Y, 42 - 6 * t);
+            ItemFace(kind, p.X, p.Y, 42 - 6 * t);
         }
         if (burst > 0)
         {
@@ -380,7 +401,7 @@ public partial class Hud : Node2D
         Anchor(modal);
         Panel(72, 366, 576, 550, Cream, 42);
         bool pause = Table.Mode == Screen.Pause, won = g.State == Outcome.Won;
-        Face(won ? 0 : 4, 360, 362, 70);
+        ItemFace(won ? 0 : 4, 360, 362, 70);
         Label(pause ? "休息一下" : won ? "全部回家啦！" : g.State == Outcome.Full ? "收纳槽满了" : "时间到啦", 360, 503, 51);
         Label(Table.LevelInfo.Endless ? $"已消除 {g.Matched} 组" :
             $"已消除 {g.Matched} 组   ·   剩余 {seconds} 秒", 360, 574, 26);

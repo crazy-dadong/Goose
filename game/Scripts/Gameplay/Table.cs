@@ -17,6 +17,7 @@ public partial class Table : Node3D
     [Export] public int[] SurfaceLimits { get; set; } = Level.All.Select(level => level.SurfaceLimit).ToArray();
     [Export] public int[] RefillThresholds { get; set; } = Level.All.Select(level => level.RefillAt).ToArray();
     public Level LevelInfo { get; private set; } = null!;
+    public bool NewYear => LevelInfo.NewYear;
     public Round Game { get; private set; } = null!;
     public float Cooldown { get; private set; }
     public bool Muted { get; private set; }
@@ -31,17 +32,30 @@ public partial class Table : Node3D
     readonly Hud hud = new();
     readonly Camera3D camera = new();
     readonly Bath bath = new();
+    readonly StaticBody3D tub = new();
+    NewYearRoom? newYearRoom;
     ToySupply supply = null!;
     public int Underwater => supply.Remaining;
     public int RefillAt => supply.RefillAt;
     const float SupportY = Bath.WaterY - .52f;
     const float RodSupportY = Bath.WaterY - .04f;
-    const uint ToyLayer = 1, SupportLayer = 2, RodSupportLayer = 4;
-    static float SupportHeight(Toy toy) => toy.Kind == Toy.FishingRodKind ? RodSupportY : SupportY;
-    static uint SupportMask(Toy toy) => toy.Kind == Toy.FishingRodKind ? RodSupportLayer : SupportLayer;
+    const uint ToyLayer = 1, SupportLayer = 2, RodSupportLayer = 4, BoxSupportLayer = 8;
+    float PlayFloorY => NewYear ? NewYearRoom.FloorY : SupportY;
+    float SupportHeight(Toy toy) => NewYear ? NewYearRoom.FloorY :
+        toy.ModelId == Toy.FishingRodKind ? RodSupportY : SupportY;
+    uint SupportMask(Toy toy) => NewYear ? BoxSupportLayer :
+        toy.ModelId == Toy.FishingRodKind ? RodSupportLayer : SupportLayer;
     // The size of a species is stable across shuffles and undo operations.
     static readonly float[] Sizes = [1.39f, 1.16f, .67f, 1.32f, .80f, 1.05f, .75f, .58f, .94f, .80f];
-    float SizeOf(int kind) => Sizes[kind] * (1.1f - Stage * .05f) * 1.25f;
+    static readonly float[] FestivalSizes =
+    [
+        1.39f, 1.22f, 1.34f, 1.32f, 1.36f, 1.60f, .95f, 1.16f,
+        .95f, 1.54f, 1.24f, 1.44f, 1.24f, 1.41f, .84f, 1.3f,
+        1.02f, 1.37f, 1.39f, 1.38f, 1.04f, 1.47f, 1.26f, 1.28f,
+        1.29f, 1.34f, 1.33f, 1.47f, 1.35f, 1.15f, 1.36f, 1.06f
+    ];
+    float SizeOf(int kind) => NewYear ? FestivalSizes[kind] * 1.41f :
+        Sizes[kind] * (1.1f - (LevelInfo.Endless ? Level.NewYearIndex : Stage) * .05f) * 1.25f;
     float delay;
     int pending = -1;
     public override void _Ready()
@@ -56,7 +70,7 @@ public partial class Table : Node3D
         // plane until its lowest collision point clears that plane.
         AddSupportPlane(SupportY, SupportLayer);
         AddSupportPlane(RodSupportY, RodSupportLayer);
-        var tub = new StaticBody3D { Position = center };
+        AddSupportPlane(NewYearRoom.FloorY, BoxSupportLayer);
         AddChild(tub);
         const float wallRadius = 6.21f * Bath.RadiusScale;
         for (int i = 0; i < 24; i++)
@@ -91,8 +105,25 @@ public partial class Table : Node3D
         if (Stage != index) hulls.Clear();
         Stage = index;
         LevelInfo = Level.All[index];
-        if (index < SurfaceLimits.Length) LevelInfo = LevelInfo with { SurfaceLimit = SurfaceLimits[index] };
-        if (index < RefillThresholds.Length) LevelInfo = LevelInfo with { RefillAt = RefillThresholds[index] };
+        LevelInfo = LevelInfo with
+        {
+            SurfaceLimit = LevelOverride(SurfaceLimits, index, LevelInfo.SurfaceLimit),
+            RefillAt = LevelOverride(RefillThresholds, index, LevelInfo.RefillAt)
+        };
+        bath.Visible = !NewYear;
+        lighting.AmbientLightEnergy = NewYear ? .26f : .38f;
+        keyLight.LightEnergy = NewYear ? 1.19f : 1.49f;
+        keyLight.LightAngularDistance = NewYear ? 2.6f : .9f;
+        fillLight.LightEnergy = NewYear ? .21f : .38f;
+        keyLight.LightColor = new Color(NewYear ? "ffdfbb" : "fff4e1");
+        tub.CollisionLayer = NewYear ? 0u : ToyLayer;
+        if (NewYear && newYearRoom == null)
+        {
+            newYearRoom = new NewYearRoom();
+            AddChild(newYearRoom);
+            hud.MakeFestivalIcons(shapes);
+        }
+        newYearRoom?.SetActive(NewYear);
         Game = new Round(LevelInfo);
         delay = Cooldown = 0;
         pending = -1;
@@ -101,6 +132,17 @@ public partial class Table : Node3D
         ResetView();
         hud.Reset();
         Fill(supply.Refill([], Game.Slots));
+    }
+
+    static int LevelOverride(int[] settings, int stage, int fallback)
+    {
+        // Four-entry arrays saved before New Year still customize Endless.
+        if (settings.Length == Level.NewYearIndex + 1)
+        {
+            if (stage == Level.NewYearIndex) return fallback;
+            if (stage > Level.NewYearIndex) stage--;
+        }
+        return stage < settings.Length ? settings[stage] : fallback;
     }
 
     void Fill(int[] deck)
@@ -121,7 +163,7 @@ public partial class Table : Node3D
                 (random.NextSingle() - .5f) * 4.1f, (random.NextSingle() - .5f) * 1.63f),
             CollisionLayer = ToyLayer
         };
-        toy.Setup(kind, SizeOf(kind), shapes, hulls);
+        toy.Setup(kind, NewYear ? kind + Toy.FestivalOffset : kind, SizeOf(kind), shapes, hulls);
         toy.CollisionMask = ToyLayer | SupportMask(toy);
         toy.Mass = Mathf.Pow(toy.Radius, 1.45f);
         return toy;
@@ -139,6 +181,11 @@ public partial class Table : Node3D
     {
         UpdateView((float)delta);
         if (Mode != Screen.Play) return;
+        if (NewYear)
+        {
+            newYearRoom!.Advance((float)delta);
+            foreach (var toy in toys) toy.AnimateFestival((float)delta);
+        }
         Cooldown = Math.Max(0, Cooldown - (float)delta);
         if (pending >= 0)
         {
@@ -196,7 +243,7 @@ public partial class Table : Node3D
         pending = hit.Kind;
         delay = .14f;
         hud.Fly(pending, camera.UnprojectPosition(hit.Position), Game.Slots.Count);
-        bath.Ripple(hit.Position);
+        if (!NewYear) bath.Ripple(hit.Position);
         SetLit(null);
         if (hit.RiseTime > 0) rising.RemoveAll(lift => lift.Toy == hit);
         toys.Remove(hit);
@@ -238,7 +285,7 @@ public partial class Table : Node3D
                 var dir = Vector3.Right.Rotated(Vector3.Up, GD.Randf() * Mathf.Tau);
                 toy.Sleeping = false;
                 // Kick the bottom of the pile harder to turn buried pieces over.
-                float lift = Mathf.Clamp(8.4f - (toy.Position.Y - Bath.WaterY), 3, 8.4f);
+                float lift = Mathf.Clamp(8.4f - (toy.Position.Y - (NewYear ? NewYearRoom.FloorY : Bath.WaterY)), 3, 8.4f);
                 toy.LinearVelocity = dir * 3.5f + Vector3.Up * (lift + GD.Randf());
                 toy.AngularVelocity = new Vector3(dir.Z, GD.Randf() - .5f, -dir.X) * (3 + GD.Randf() * 5);
             }

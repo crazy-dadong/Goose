@@ -9,6 +9,8 @@ public sealed class ToySupply
     readonly Random random;
     readonly int[] stock;
     readonly bool endless;
+    readonly bool newYear;
+    readonly int total;
     public int Remaining { get; private set; }
     public int Limit { get; }
     public int RefillAt { get; }
@@ -17,8 +19,9 @@ public sealed class ToySupply
     {
         this.random = random;
         endless = level.Endless;
+        newYear = level.NewYear;
         stock = new int[level.Kinds];
-        Remaining = level.Sets * 3;
+        Remaining = total = level.Sets * 3;
         Limit = Math.Max(6, level.SurfaceLimit);
         if (!endless) Limit = Math.Min(Remaining, Limit);
         // Leave room for at least one clear. Two remaining pieces also let
@@ -60,6 +63,10 @@ public sealed class ToySupply
         foreach (int kind in surface) exposed[kind]++;
         foreach (int kind in slots) exposed[kind]++;
         var batch = new int[count];
+        int distinct = 0;
+        foreach (int copies in exposed)
+            if (copies > 0) distinct++;
+        bool opening = newYear && Remaining == total && distinct == 0;
         int index = 0;
         // Complete partial sets first, then draw whole sets when space permits.
         // This keeps enough triples in play to reach the next wave threshold.
@@ -70,10 +77,17 @@ public sealed class ToySupply
             for (int k = 0; k < stock.Length; k++)
             {
                 if (stock[k] == 0) continue;
-                float weight = 2 * (exposed[k] % 3) + random.NextSingle() + 1f / (1 + exposed[k] / 3);
+                float weight = (newYear ? 5 : 2) * (exposed[k] % 3) + random.NextSingle() + 1f / (1 + exposed[k] / 3);
+                // Feature the animated pieces, red envelopes and lanterns in the opening batch. Later waves
+                // finish exposed triples and favour roughly twelve active silhouettes.
+                if (opening && (k < 4 || k is 6 or 9 or 10 or 18 or 19) && exposed[k] == 0) weight += 2;
+                // Reserve a second set of the largest animated models for later waves.
+                if (opening && k < 4 && exposed[k] >= 3) weight -= 2;
+                if (newYear && distinct >= 12 && exposed[k] == 0) weight -= 3;
                 if (weight > score) { score = weight; best = k; }
             }
             int take = Math.Min(count - index, 3 - exposed[best] % 3);
+            if (exposed[best] == 0) distinct++;
             stock[best] -= take;
             Remaining -= take;
             exposed[best] += take;

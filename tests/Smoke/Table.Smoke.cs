@@ -36,14 +36,14 @@ public partial class Table
         }
         Vector2? Target(Toy toy, int required = 1)
         {
-            // Aim at the float tube instead of its empty center. Other models
-            // have solid centers, except when another toy is in front of them.
+            // Probe the rim of open models so a ray through the hole cannot win.
             if (!toy.Visible) return null;
-            int probes = toy.Kind == 3 ? 8 : 7;
+            bool ring = toy.ModelId is 3 or Toy.FestivalOffset + 9 or Toy.FestivalOffset + 19;
+            int probes = ring ? 8 : 7;
             for (int i = 0; i < probes; i++)
             {
-                Vector3 local = toy.Kind == 3
-                    ? new Vector3(0, -.115f, .85f).Rotated(Vector3.Up, i * Mathf.Tau / 8)
+                Vector3 local = ring
+                    ? new Vector3(0, 0, toy.ModelId == 3 ? .85f : .66f).Rotated(Vector3.Up, i * Mathf.Tau / 8)
                     : (i switch { 1 => Vector3.Up, 2 => Vector3.Down, 3 => Vector3.Right,
                         4 => Vector3.Left, 5 => Vector3.Forward, 6 => Vector3.Back, _ => Vector3.Zero }) * .5f;
                 var p = camera.UnprojectPosition(toy.Visual.ToGlobal(local));
@@ -189,7 +189,48 @@ public partial class Table
                     GD.Print($"Layout {size} passed at {view.Size}");
                 }
             }
-            Click(hud.BottomPoint(new(360,1086)));
+            if (OS.GetCmdlineUserArgs().Contains("--new-year-preview"))
+            {
+                Click(hud.BottomPoint(new(360,1106)));
+                await Frames(200);
+                await WaitForWave();
+                Expect(Stage == Level.NewYearIndex && NewYear && toys.Count == 48, "New Year menu entry");
+                await Settle();
+                GD.Print($"New Year settled peak {toys.Max(t => t.Position.Y):F2}, visible {toys.Count(t => Target(t) != null)}/{toys.Count}");
+                Snapshot("new-year-room");
+                if (DisplayServer.GetName() != "headless")
+                {
+                    using var atlas = hud.FestivalIcons.GetImage();
+                    atlas.SavePng(ProjectSettings.GlobalizePath("res://../work/new-year-models.png"));
+                }
+                foreach (int kind in new[] { 9, 19 })
+                {
+                    var ring = surfaces[Toy.FestivalOffset + kind].body;
+                    using var centerRay = ring.IntersectRay(Vector3.Up * 3, Vector3.Down);
+                    using var rimRay = ring.IntersectRay(new(.66f, 3, 0), Vector3.Down);
+                    Expect(centerRay.Count == 0 && rimRay.Count > 0, "festival ring has a pick-through center");
+                }
+                var animated = toys.Where(t => t.Visual.GetChildCount() > 0).GroupBy(t => t.Kind).Select(g => g.First()).ToArray();
+                Expect(animated.Length == 4 && animated.All(t => t.Kind < 4), "four animated species in opening batch");
+                var parts = animated.Select(t => t.Visual.GetChild<Node3D>(0)).ToArray();
+                var initial = parts.Select(p => p.Basis).ToArray();
+                var moved = new bool[parts.Length];
+                for (int frame = 0; frame < 200; frame++)
+                {
+                    await Frames(1);
+                    for (int i = 0; i < parts.Length; i++) moved[i] |= !parts[i].Basis.IsEqualApprox(initial[i]);
+                }
+                Expect(moved.All(m => m), "all four New Year species animate");
+                var pick = toys.Select(Target).First(p => p.HasValue)!.Value;
+                Click(pick);
+                await Frames(16);
+                Expect(Game.Slots.Count == 1, "New Year reward can be picked");
+                Snapshot("new-year-pick");
+                GD.Print("NEW YEAR PREVIEW PASSED");
+                GetTree().Quit();
+                return;
+            }
+            Click(hud.BottomPoint(new(360,1032)));
             await Frames(3);
             GD.Print($"Initial peak {toys.Max(t => t.Position.Y):F2}, {rising.Count} surfacing by {toys.Max(t => t.RiseTime):F2}s");
             Snapshot("opening");
@@ -322,6 +363,7 @@ public partial class Table
                 await Settle(600);
                 int total = Level.All[stage].Sets * 3;
                 Expect(Stage == stage && toys.Count == supply.Limit && toys.Count + Underwater == total, "level transition");
+                var pickedKinds = new int[LevelInfo.Kinds];
                 int picks = 0, itemUses = 0, waits = 0, waves = 0;
                 for (int i = 0; i < total * 4 && Mode == Screen.Play; i++)
                 {
@@ -338,6 +380,7 @@ public partial class Table
                         int reserve = Underwater;
                         Click(pick.p!.Value);
                         await Frames(13);
+                        pickedKinds[pick.k]++;
                         Expect(toys.Count + Game.Slots.Count + 3 * Game.Matched + Underwater == total && toys.Count + Game.Slots.Count <= supply.Limit, "item conservation");
                         if (Underwater < reserve)
                         {
@@ -347,7 +390,10 @@ public partial class Table
                                 toys.Count(t => t.RiseTime > 0) == added, "wave starts underwater at the threshold");
                             await Frames(61);
                             if (stage == 2 && waves == 1) Snapshot("surfacing");
+                            if (NewYear && waves == 1) Snapshot("new-year-restock");
                             await WaitForWave();
+                            if (NewYear)
+                                GD.Print($"Restock {waves}: {toys.Count} pieces, peak {toys.Max(t => t.Position.Y):F2}");
                         }
                         if (stage == 0 && i == 1) Snapshot("playing");
                         continue;
@@ -370,12 +416,14 @@ public partial class Table
                 Expect(Game.State == Outcome.Won && toys.Count == 0 && Underwater == 0, "win");
                 int waveSize = supply.Limit - supply.RefillAt;
                 Expect(waves == (total - supply.Limit + waveSize - 1) / waveSize, "expected number of waves");
+                if (NewYear) Expect(pickedKinds.Length == Toy.FestivalNames.Length && pickedKinds.All(count => count >= 6),
+                    "New Year delivers two triples of all 32 species");
                 GD.Print($"Level {stage + 1} cleared: {waves} waves, cap {supply.Limit}, {picks} picks, {itemUses} tool attempts");
                 if (stage == 0) Snapshot("win");
                 Click(hud.ModalPoint(new(360,660)));
             }
             await Frames(5);
-            Expect(Stage == 3 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 3");
+            Expect(Stage == 4 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 4");
             await WaitForWave();
             for (int wave = 0; wave < 2; wave++)
             {
@@ -405,7 +453,7 @@ public partial class Table
             Expect(Mode == Screen.Menu, "return to menu");
             Click(hud.BottomPoint(new(360,1170)));
             await Frames(5);
-            Expect(Stage == 3 && Mode == Screen.Play && Game.Matched == 0, "endless menu entry and reset");
+            Expect(Stage == 4 && Mode == Screen.Play && Game.Matched == 0, "endless menu entry and reset");
             GD.Print($"GOOSE SMOKE PASSED in {Engine.GetProcessFrames() - startFrame} frames");
             GetTree().Quit();
         }

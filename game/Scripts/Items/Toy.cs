@@ -8,6 +8,8 @@ public partial class Toy : RigidBody3D
     public const int FishingRodKind = 9;
     public static readonly string[] Palette = ["ffce35", "ff91aa", "7ed96f", "fff5de", "bba0ff", "e59252", "62caff", "fffafa", "ff7940", "31c5aa"];
     public int Kind { get; private set; }
+    public int ModelId { get; private set; }
+    public Mesh PickMesh { get; private set; } = null!;
     public float Radius { get; private set; }
     public float RiseTime { get; set; }
     static readonly PhysicsMaterial rubber = new() { Friction = .55f, Bounce = 0 };
@@ -16,36 +18,46 @@ public partial class Toy : RigidBody3D
     Material highlightMaterial = null!;
     static readonly Dictionary<int, Material> highlights = new();
     bool highlight;
-    public void Setup(int kind, float radius, Dictionary<string, Mesh> shapes, Dictionary<int,ToyHull> hulls)
+    public void Setup(int kind, int modelId, float radius, Dictionary<string, Mesh> shapes, Dictionary<int,ToyHull> hulls)
     {
         Kind = kind;
+        ModelId = modelId;
         Radius = radius;
         AngularDamp = 2.5f;
         LinearDamp = 1.12f;
         GravityScale = 1.45f;
         PhysicsMaterialOverride = rubber;
 
+        PickMesh = Model(modelId, shapes);
+        var festival = modelId >= FestivalOffset ? FestivalModel(modelId - FestivalOffset) : null;
         Visual = new MeshInstance3D
         {
-            Mesh = Model(kind, shapes),
+            Mesh = festival?.Body ?? PickMesh,
             Scale = Vector3.One * radius
         };
-        if (!highlights.TryGetValue(kind, out var found))
+        if (!highlights.TryGetValue(modelId, out var found))
         {
             // One emissive clone per species; the highlighted toy glows while
             // the shared base material stays untouched.
-            var clone = (StandardMaterial3D)(Visual.Mesh.SurfaceGetMaterial(0) as StandardMaterial3D)!.Duplicate();
-            clone.EmissionEnabled = true;
-            clone.Emission = new Color("fff279");
-            clone.EmissionEnergyMultiplier = .85f;
-            highlights.Add(kind, clone);
+            var clone = (Material)Visual.Mesh.SurfaceGetMaterial(0).Duplicate();
+            if (clone is ShaderMaterial painted)
+                painted.SetShaderParameter("selected", true);
+            else if (clone is StandardMaterial3D standard)
+            {
+                standard.EmissionEnabled = true;
+                standard.Emission = new Color("fff279");
+                standard.EmissionEnergyMultiplier = .85f;
+            }
+            highlights.Add(modelId, clone);
             found = clone;
         }
         highlightMaterial = found;
         AddChild(Visual);
+        if (festival != null) AddMovingParts(festival);
         if (!hulls.TryGetValue(kind, out var hull))
-            hulls.Add(kind, hull = new ToyHull(Visual.Mesh, kind, radius));
+            hulls.Add(kind, hull = new ToyHull(PickMesh, modelId, radius));
         hull.Attach(this);
+        if (festival != null) return;
         if (!shapes.TryGetValue("contact", out var disk))
         {
             disk = new PlaneMesh
@@ -66,17 +78,19 @@ public partial class Toy : RigidBody3D
     void ApplyAppearance()
     {
         Visual.MaterialOverride = highlight ? highlightMaterial : null;
+        foreach (var part in movingParts) part.Node.MaterialOverride = Visual.MaterialOverride;
     }
 
     public static Mesh Model(int kind, Dictionary<string, Mesh> shapes)
     {
+        if (kind >= FestivalOffset) return FestivalModel(kind - FestivalOffset).Portrait;
         string key = $"animal_{kind}";
         if (!shapes.TryGetValue(key, out var mesh))
             shapes.Add(key, mesh = new Sculptor().Make(kind));
         return mesh;
     }
 
-    sealed class Sculptor
+    internal sealed partial class Sculptor
     {
         readonly bool compact = RenderingServer.GetCurrentRenderingMethod() == "mobile";
         const string Ink = "2b2033", Cream = "fff2d7", Coral = "ff7877", Orange = "ff8124", Dark = "43364b";
@@ -98,6 +112,11 @@ public partial class Toy : RigidBody3D
                 default: Plush(kind); break;
             }
 
+            return BakeMesh();
+        }
+
+        internal ArrayMesh BakeMesh(int? finish = null)
+        {
             var mesh = new ArrayMesh();
             using var data = new Godot.Collections.Array();
             data.Resize((int)Mesh.ArrayType.Max);
@@ -106,6 +125,13 @@ public partial class Toy : RigidBody3D
             data[(int)Mesh.ArrayType.Color] = colors.ToArray();
             data[(int)Mesh.ArrayType.Index] = triangles.ToArray();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, data);
+            if (finish.HasValue)
+            {
+                var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://scenes/main/festival.gdshader") };
+                material.SetShaderParameter("finish", finish.Value);
+                mesh.SurfaceSetMaterial(0, material);
+                return mesh;
+            }
             mesh.SurfaceSetMaterial(0, new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true,
@@ -355,10 +381,11 @@ public partial class Toy : RigidBody3D
         }
 
         // A rounded block is the Minkowski sum of the inset cuboid and a sphere.
-        void Block(string color, Vector3 center, Vector3 half, float bevel)
+        internal void Block(string color, Vector3 center, Vector3 half, float bevel, float yaw = 0)
         {
             var core = half - Vector3.One * bevel;
             var tint = new Color(color);
+            var basis = new Basis(Vector3.Up, Mathf.DegToRad(yaw));
             static float Cut(float h, float r, int k) => k switch
             {
                 0 => -h, 1 => -h + .55f * r, 2 => -h + r,
@@ -377,8 +404,8 @@ public partial class Toy : RigidBody3D
                     p[v] = Cut(half[v], bevel, y);
                     var q = p.Clamp(-core, core);
                     var normal = (p - q).Normalized();
-                    vertices.Add(center + q + normal * bevel);
-                    normals.Add(normal);
+                    vertices.Add(center + basis * (q + normal * bevel));
+                    normals.Add(basis * normal);
                     colors.Add(tint);
                     if (x > 0 && y > 0) Quad(start + 6 * (y - 1) + x - 1, 6);
                 }
@@ -386,7 +413,7 @@ public partial class Toy : RigidBody3D
         }
 
         // Local Y controls the taper. The normal follows the derivative of the deformed profile.
-        void Ball(string color, Vector3 center, Vector3 radii, float roll = 0, float pitch = 0,
+        internal void Ball(string color, Vector3 center, Vector3 radii, float roll = 0, float pitch = 0,
             float yaw = 0, float taper = 0)
         {
             var basis = new Basis(Vector3.Up, Mathf.DegToRad(yaw)) *

@@ -144,7 +144,7 @@ public partial class Table
             int water = 0;
             for (int i = 0; i < 64; i++)
             {
-                var p = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 64) * 5.7f + Vector3.Up * Bath.WaterY;
+                var p = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 64) * (Bath.Radius - .3f) + Vector3.Up * Bath.WaterY;
                 var screen = camera.UnprojectPosition(p);
                 if (InPlayArea(screen) && FindToy(screen) == null) water++;
             }
@@ -226,15 +226,34 @@ public partial class Table
             await Frames(4);
             Click(hud.BottomPoint(new(266,1130)));
             await Frames(110);
-            Expect(toys.All(t => (t.Position - center).Slide(Vector3.Up).Length() < 6 && t.Position.Y > 0), "containment");
+            Expect(toys.All(t => (t.Position - center).Slide(Vector3.Up).Length() < Bath.Radius && t.Position.Y > 0), "containment");
             var pos = toys.OrderByDescending(t => t.Position.Y).Select(Target).First(p => p.HasValue)!.Value;
             using (var move = new InputEventMouseMotion { Position = pos }) _Input(move);
             await Frames(3);
             Expect(lit != null && lit.Visual.MaterialOverride != null, "hover highlight");
             Snapshot("highlight");
-            Click(pos);
+            using (var touch = new InputEventMouseButton
+            {
+                Device = (int)InputEvent.DeviceIdEmulation,
+                Position = pos, ButtonIndex = MouseButton.Left, Pressed = true
+            })
+            {
+                _Input(touch);
+                UpdateView(0);
+                Expect(lit != null && !hovering, "touch highlights only while held");
+                touch.Pressed = false;
+                _Input(touch);
+            }
+            Expect(lit == null, "touch pickup clears highlight immediately");
             await Frames(16);
             Expect(Game.Slots.Count == 1 && toys.Count == supply.Limit - 1 && Underwater == LevelInfo.Sets * 3 - supply.Limit, "pickup");
+            var next = toys.OrderByDescending(t => t.Position.Y).Select(Target).First(p => p.HasValue)!.Value;
+            using (var move = new InputEventMouseMotion { Device = (int)InputEvent.DeviceIdEmulation, Position = next }) _Input(move);
+            UpdateView(.1f);
+            Expect(lit == null && !hovering, "touch motion after pickup does not resume hover");
+            using (var move = new InputEventMouseMotion { Position = next }) _Input(move);
+            UpdateView(.1f);
+            Expect(lit != null, "real mouse can resume hover after touch pickup");
             Click(hud.BottomPoint(new(100,1130)));
             await Frames(5);
             Expect(Game.Slots.Count == 0 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "undo");

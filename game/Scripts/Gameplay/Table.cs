@@ -58,13 +58,14 @@ public partial class Table : Node3D
         AddSupportPlane(RodSupportY, RodSupportLayer);
         var tub = new StaticBody3D { Position = center };
         AddChild(tub);
+        const float wallRadius = 6.21f * Bath.RadiusScale;
         for (int i = 0; i < 24; i++)
         {
             float a = i * Mathf.Tau / 24;
             tub.AddChild(new CollisionShape3D
             {
-                Shape = new BoxShape3D { Size = new(1.8f, 24, .5f) },
-                Position = new Vector3(Mathf.Sin(a) * 6.21f, 10, Mathf.Cos(a) * 6.21f),
+                Shape = new BoxShape3D { Size = new(1.8f * Bath.RadiusScale, 24, .5f * Bath.RadiusScale) },
+                Position = new Vector3(Mathf.Sin(a) * wallRadius, 10, Mathf.Cos(a) * wallRadius),
                 Rotation = new(0, a, 0)
             });
         }

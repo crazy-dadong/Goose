@@ -8,19 +8,19 @@ namespace Goose.Gameplay;
 public partial class Table
 {
     const float DefaultPitch = 55;
-    const float Distance = 22;
+    const float Distance = 22.65f;
     readonly Dictionary<int, (TriangleMesh mesh, float radiusSquared)> surfaces = new();
     readonly List<(Toy toy, float depth)> hits = new();
     Vector2 pointer, down;
     bool holding, rotating, hovering;
     float yaw, pitch, idleTime;
     float hoverCountdown;
-    Toy? highlighted;
     Toy? lit;
 
     void SetupView()
     {
-        bool mobile = RenderingServer.GetCurrentRenderingMethod() == "mobile";
+        string renderer = RenderingServer.GetCurrentRenderingMethod();
+        bool mobile = renderer == "mobile";
         camera.Projection = Camera3D.ProjectionType.Perspective;
         camera.Fov = 63.5f;
         camera.Near = .25f;
@@ -39,14 +39,17 @@ public partial class Table
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
                 AmbientLightColor = new Color("ecf4ff"),
                 AmbientLightEnergy = .38f,
-                SsaoEnabled = RenderingServer.GetCurrentRenderingMethod() == "forward_plus",
+                SsaoEnabled = renderer == "forward_plus",
                 SsaoRadius = 1.05f,
                 SsaoIntensity = 2.9f,
                 SsaoPower = 1.75f,
                 SsaoLightAffect = .65f,
                 TonemapMode = Godot.Environment.ToneMapper.Filmic,
-                TonemapWhite = 4.2f,
-                TonemapExposure = 1.06f
+                // Mobile's lower HDR range needs a lower white point.
+                TonemapWhite = mobile ? 2f : 4.2f,
+                TonemapExposure = 1.06f,
+                AdjustmentEnabled = mobile,
+                AdjustmentSaturation = mobile ? 1.15f : 1f
             }
         });
         AddChild(new DirectionalLight3D
@@ -144,7 +147,7 @@ public partial class Table
     {
         if (point.Y >= Bath.RimY || ray.Y >= 0) return false;
         var p = origin + ray * ((Bath.RimY - origin.Y) / ray.Y);
-        return p.X * p.X + p.Z * p.Z > 36;
+        return p.X * p.X + p.Z * p.Z > Bath.Radius * Bath.Radius;
     }
 
     bool InPlayArea(Vector2 point) => hud.InPlayArea(point);
@@ -152,7 +155,6 @@ public partial class Table
     void EndGesture()
     {
         holding = rotating = false;
-        highlighted = null;
         hoverCountdown = 0;
         SetLit(null);
     }
@@ -166,7 +168,7 @@ public partial class Table
         if (e is InputEventMouseMotion move)
         {
             pointer = move.Position;
-            hovering = true;
+            hovering = move.Device != InputEvent.DeviceIdEmulation;
             hoverCountdown = 0;
             if (holding && (rotating || pointer.DistanceTo(down) > 10))
             {
@@ -177,6 +179,7 @@ public partial class Table
             }
         }
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse) return;
+        if (mouse.Device == InputEvent.DeviceIdEmulation) hovering = false;
         pointer = mouse.Position;
         if (mouse.Pressed)
         {
@@ -203,13 +206,15 @@ public partial class Table
             return;
         }
         if (Mode != Screen.Play) return;
+        if (rotating || pending >= 0 || (!holding && !hovering) || !InPlayArea(pointer))
+        {
+            SetLit(null);
+            return;
+        }
         hoverCountdown -= delta;
-        if (!holding && hovering && hoverCountdown > 0) return;
+        if (!holding && hoverCountdown > 0) return;
         hoverCountdown = .09f;
-        highlighted = null;
-        if (!rotating && (holding || hovering) && InPlayArea(pointer) && pending < 0)
-            highlighted = FindToy(pointer);
-        SetLit(highlighted);
+        SetLit(FindToy(pointer));
     }
 
     // Point the emissive highlight at the toy the pointer would pick.

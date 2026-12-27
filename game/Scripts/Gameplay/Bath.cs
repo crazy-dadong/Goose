@@ -8,6 +8,8 @@ namespace Goose.Gameplay;
 public partial class Bath : Node3D
 {
     public const float WaterY = 1.18f, RimY = 1.46f;
+    public const float Radius = 6.72f;
+    public const float RadiusScale = Radius / 6f;
     const float BottomY = -1.34f;
     const string Ivory = "fff3d5", Brass = "f5ad4f", Honey = "ba692e", Teal = "1b958d";
     readonly Dictionary<string, StandardMaterial3D> materials = new();
@@ -26,8 +28,9 @@ public partial class Bath : Node3D
         // not bleed through the colour or depth buffer as they surface.
         water = AddSurface("Water", new CylinderMesh
         {
-            TopRadius = 6.01f, BottomRadius = 6.01f, Height = .12f, RadialSegments = 128
+            TopRadius = 6.01f * RadiusScale, BottomRadius = 6.01f * RadiusScale, Height = .12f, RadialSegments = 128
         }, "water", WaterY - .06f);
+        water.SetShaderParameter("basin_radius", Radius);
         SetProcess(false);
         Backdrop();
         Basin();
@@ -84,7 +87,8 @@ public partial class Bath : Node3D
         {
             float a = Mathf.Tau * i / bubbles.InstanceCount;
             float r = .10f + .034f * (i * 13 % 6);
-            Vector3 p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (5.55f + .25f * Mathf.Sin(i * 17)) + Vector3.Up * WaterY;
+            float distance = Radius - .45f + .25f * Mathf.Sin(i * 17);
+            Vector3 p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * distance + Vector3.Up * WaterY;
             bubbles.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * r), p));
         }
         AddChild(new MultiMeshInstance3D
@@ -158,6 +162,7 @@ public partial class Bath : Node3D
             Sweep(name, color, profile.Length, flutes > 0 ? flutes * 8 : 160, (i, a) =>
             {
                 var (radius, y) = profile[i];
+                radius *= RadiusScale;
                 if (flutes > 0) radius += .046f * Mathf.Cos(flutes * a);
                 return new(radius * Mathf.Sin(a), y, radius * Mathf.Cos(a));
             });
@@ -177,7 +182,7 @@ public partial class Bath : Node3D
 
     void Faucet()
     {
-        var basePoint = new Vector3(-2.58f, RimY - .01f, -5.68f);
+        var basePoint = BasinAnchor(-2.58f, RimY - .01f, -5.68f);
         var tilt = new Basis(Vector3.Up, .43f);
         Vector3 At(float x, float y, float z = 0) => basePoint + tilt * new Vector3(x, y, z);
         Post(Honey, At(0, .01f), .35f, .14f);
@@ -215,7 +220,7 @@ public partial class Bath : Node3D
     void Decor()
     {
         // The tray and its feet stay outside the radius of the porcelain.
-        var seat = new Vector3(3.18f, .48f, -7.29f);
+        var seat = BasinAnchor(3.18f, .48f, -7.29f);
         for (int i = 0; i < 3; i++)
         {
             var outwards = Vector3.Right.Rotated(Vector3.Up, i * Mathf.Tau / 3);
@@ -226,11 +231,13 @@ public partial class Bath : Node3D
         Post("fabb74", seat + Vector3.Up * .23f, 1.26f, .04f);
         Pump(seat + new Vector3(-.42f, .25f, -.19f), "db89ad", 1.08f);
         Pump(seat + new Vector3(.57f, .25f, .25f), "75c3ce", .81f);
-        Plant(new(-6.53f, -1.4f, -5.07f), 1.52f, "cf7350");
-        Plant(new(6.51f, -1.4f, -6.18f), 1.67f, "f7b47f");
-        Plant(new(6.54f, -1.4f, 3.98f), .95f, "e58961");
+        Plant(BasinAnchor(-6.53f, -1.4f, -5.07f), 1.52f, "cf7350");
+        Plant(BasinAnchor(6.51f, -1.4f, -6.18f), 1.67f, "f7b47f");
+        Plant(BasinAnchor(6.54f, -1.4f, 3.98f), .95f, "e58961");
         Towels();
     }
+
+    static Vector3 BasinAnchor(float x, float y, float z) => new(x * RadiusScale, y, z * RadiusScale);
 
     void Backdrop()
     {
@@ -352,7 +359,7 @@ public partial class Bath : Node3D
 
     void Towels()
     {
-        var start = new Vector3(-5.64f, -1.4f, 4.53f);
+        var start = BasinAnchor(-5.64f, -1.4f, 4.53f);
         string[] colors = ["df8b94", Ivory, "67c8c0"];
         for (int i = 0; i < colors.Length; i++)
         {

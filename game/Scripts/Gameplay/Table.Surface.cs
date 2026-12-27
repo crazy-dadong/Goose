@@ -35,7 +35,7 @@ public partial class Table
             float rotation = random.NextSingle() * Mathf.Tau;
             for (int i = 0; i < 72; i++)
             {
-                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * (5.86f - reach);
+                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * (Bath.Radius - .14f - reach);
                 var p = Vector3.Right.Rotated(Vector3.Up, rotation + i * 2.39996f) * distance;
                 float y = SupportHeight(toy) + bottom + .035f;
                 foreach (var other in placed)
@@ -49,7 +49,7 @@ public partial class Table
                 // Start inside the play area instead of dropping the last
                 // layer from behind the HUD. It will press up from below.
                 if (y + top > 8.4f - distance * .42f) continue;
-                float rank = y + .52f * distance + random.NextSingle() * .14f;
+                float rank = y + .34f * distance + random.NextSingle() * .14f;
                 if (rank >= score) continue;
                 score = rank;
                 best = new Vector3(p.X, y, p.Z);
@@ -99,9 +99,9 @@ public partial class Table
             float angle = random.NextSingle() * Mathf.Tau;
             for (int i = 0; i < 70; i++)
             {
-                float distance = (5.8f - reach) * (i < 64 ? Mathf.Sqrt((i + random.NextSingle()) / 64) : 1);
+                float distance = (Bath.Radius - .2f - reach) * (i < 64 ? Mathf.Sqrt((i + random.NextSingle()) / 64) : 1);
                 var point = Vector2.Right.Rotated(i < 64 ? angle + i * 2.39996f : turn + (i - 64) * Mathf.Tau / 6) * distance;
-                float gap = 5.9f - distance;
+                float gap = Bath.Radius - .1f - distance;
                 foreach (var other in lower)
                     gap = Mathf.Min(gap, point.DistanceTo(other.pos) - other.radius);
                 // Fit into gaps between lifts along overlapping paths.

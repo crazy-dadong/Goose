@@ -2,6 +2,7 @@ shader_type spatial;
 
 // Local XZ and remaining lifetime, shared by pickups and surfacing toys.
 uniform vec3 ripples[3];
+uniform float basin_radius = 6.0;
 varying vec2 pos;
 
 void vertex() {
@@ -33,15 +34,15 @@ void fragment() {
     float t = TIME * .68;
     vec2 drift = sin(pos.yx * 2.4 + t) + .45 * sin(pos * 4.2 - t);
     vec2 p = pos + .036 * drift;
-    vec3 c = mix(vec3(.017, .32, .57), vec3(.067, .73, .80), smoothstep(1., 5.68, d));
-    c *= 1. - .32 * smoothstep(5.58, 6., d);
+    vec3 c = mix(vec3(.017, .32, .57), vec3(.067, .73, .80), smoothstep(1., basin_radius - .32, d));
+    c *= 1. - .32 * smoothstep(basin_radius - .42, basin_radius, d);
     float threads = ripple(p, t) + ripple(p * .92 + 2., -t);
     c += vec3(.11, .166, .137) * threads;
-    float crest = d + .034 * drift.x;
-    float foam = .63 * (1. - smoothstep(.0, .057, abs(crest - 5.86)));
+    float crest = d - basin_radius + .034 * drift.x;
+    float foam = .63 * (1. - smoothstep(.0, .057, abs(crest + .14)));
     foam += .39 * bead(p, 1.42, .3, .19);
-    if (d > 5.13) {
-        float edge = smoothstep(5.13, 5.8, crest + .115 * drift.y);
+    if (d > basin_radius - .87) {
+        float edge = smoothstep(-.87, -.2, crest + .115 * drift.y);
         foam += edge * (bead(p, 2.9, .7, .69) + bead(p, 5.8, .24, .52));
     }
     for (int i = 0; i < 3; i++) {

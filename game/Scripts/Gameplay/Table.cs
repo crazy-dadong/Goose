@@ -16,6 +16,7 @@ public partial class Table : Node3D
     // Override individual level limits from the main scene's inspector.
     [Export] public int[] SurfaceLimits { get; set; } = Level.All.Select(level => level.SurfaceLimit).ToArray();
     [Export] public int[] RefillThresholds { get; set; } = Level.All.Select(level => level.RefillAt).ToArray();
+    [Export] public int[] RefillSizes { get; set; } = Level.All.Select(level => level.RefillSize).ToArray();
     [Export(PropertyHint.Range, "0,1,0.05")] public float Dispersion { get; set; } = 1f;
     public Level LevelInfo { get; private set; } = null!;
     public bool NewYear => LevelInfo.NewYear;
@@ -58,6 +59,7 @@ public partial class Table : Node3D
         Sizes[kind] * (1.1f - (LevelInfo.Endless ? Level.NewYearIndex : Stage) * .05f) * 1.25f;
     float delay;
     int pending = -1;
+    bool refillPending;
     public override void _Ready()
     {
         if (FileAccess.FileExists("user://goose.cfg")) settings.Load("user://goose.cfg");
@@ -110,6 +112,7 @@ public partial class Table : Node3D
         {
             SurfaceLimit = LevelOverride(SurfaceLimits, index, LevelInfo.SurfaceLimit),
             RefillAt = LevelOverride(RefillThresholds, index, LevelInfo.RefillAt),
+            RefillSize = LevelOverride(RefillSizes, index, LevelInfo.RefillSize),
             Dispersion = Dispersion
         };
         bath.Visible = !NewYear;
@@ -128,6 +131,7 @@ public partial class Table : Node3D
         newYearRoom?.SetActive(NewYear);
         Game = new Round(LevelInfo);
         delay = Cooldown = 0;
+        refillPending = false;
         pending = -1;
         Mode = menu ? Screen.Menu : Screen.Play;
         supply = new ToySupply(LevelInfo, random);
@@ -200,13 +204,17 @@ public partial class Table : Node3D
                 {
                     hud.Burst();
                     Tone(820);
-                    if (Game.State == Outcome.Playing)
-                    {
-                        var batch = supply.Refill(toys.Count, Game.Slots.Count);
-                        if (batch.Length > 0) QueueLifts(batch.Select(CreateToy).ToList(), .09f, central: true);
-                    }
+                    refillPending = toys.Count <= supply.RefillAt;
                 }
             }
+        }
+        // Keep only one batch waiting below the floor, even during rapid clears.
+        if (refillPending && pending < 0 && Game.State == Outcome.Playing &&
+            !rising.Exists(l => l.Central && l.Toy.RiseTime > l.Duration))
+        {
+            var batch = supply.Refill(toys.Count, Game.Slots.Count);
+            if (batch.Length > 0) QueueLifts(batch.Select(CreateToy).ToList(), .28f, central: true);
+            refillPending = batch.Length > 0 && toys.Count <= supply.RefillAt;
         }
         Game.Tick(delta);
         if (Game.State == Outcome.Playing) return;

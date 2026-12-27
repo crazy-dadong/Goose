@@ -34,7 +34,7 @@ public sealed class ToySupply
         random.Shuffle(sets);
         // A split set strands at most two pieces. Bound the mixing window
         // so a legal clear remains possible down to the refill threshold.
-        double spread = ((RefillAt - 1) / 2) * Math.Clamp(level.Dispersion, 0f, 1f);
+        double spread = Math.Min(14, (RefillAt - 1) / 2) * Math.Clamp(level.Dispersion, 0f, 1f);
         var pieces = new (double position, int kind)[sets.Length * 3];
         for (int i = 0; i < pieces.Length; i++)
             pieces[i] = (i / 3 + random.NextDouble() * spread, sets[i / 3]);
@@ -60,7 +60,7 @@ public sealed class ToySupply
     public int[] Refill(int surface, int slots)
     {
         if (surface > RefillAt) return [];
-        int room = Limit - surface - slots;
+        int room = Math.Min(Limit - surface - slots, Math.Max(1, level.RefillSize));
         if (!level.Endless) room = Math.Min(room, Remaining);
         return room > 0 ? DrawMany(room) : [];
     }

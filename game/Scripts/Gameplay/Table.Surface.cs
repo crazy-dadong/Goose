@@ -90,13 +90,17 @@ public partial class Table
                 lower.Add((new Vector2(p.X, p.Z), other.Radius));
         }
         float delay = 0;
+        // Fast clears can queue another batch before the previous one surfaces.
+        if (central)
+            foreach (var lift in rising)
+                if (lift.Central) delay = Mathf.Max(delay, lift.Toy.RiseTime - lift.Duration + spacing);
         float turn = random.NextSingle() * Mathf.Tau;
         foreach (var toy in batch)
         {
             var (bottom, top, reach) = hulls[toy.Kind].Extents(toy.Basis);
             float from = PlayFloorY - top - .08f;
             float to = SupportHeight(toy) + bottom + .035f;
-            float duration = central ? .55f + .09f * (to - from) : .5f + .23f * (to - from);
+            float duration = central ? .65f + .14f * (to - from) : .5f + .23f * (to - from);
             var scheduled = rising.OrderBy(lift => lift.Toy.RiseTime - lift.Duration).ToArray();
             float score = float.NegativeInfinity;
             var best = Vector2.Zero;
@@ -169,7 +173,7 @@ public partial class Table
             toy.Sleeping = false;
             toy.LinearVelocity = toy.AngularVelocity = Vector3.Zero;
             if (lift.Central)
-                toy.LinearVelocity = new Vector3(lift.Point.X, 0, lift.Point.Y).Normalized() * 1.8f;
+                toy.LinearVelocity = new Vector3(lift.Point.X, 0, lift.Point.Y).Normalized() * .65f;
             rising.RemoveAt(i);
         }
     }

@@ -383,6 +383,19 @@ public partial class Table
                 int reserve = Underwater;
                 for (int i = 0; i < total * 4 && Mode == Screen.Play; i++)
                 {
+                    if (Underwater < reserve)
+                    {
+                        int added = reserve - Underwater;
+                        Expect(added == Math.Min(reserve, LevelInfo.RefillSize), "batch size");
+                        Expect(rising.Count >= added && rising.TakeLast(added).All(l => NewYear ?
+                            Mathf.Abs(l.Point.X) <= NewYearRoom.HalfWidth * Mathf.Sqrt(.2f) + .001f &&
+                            Mathf.Abs(l.Point.Y) <= NewYearRoom.HalfDepth * Mathf.Sqrt(.2f) + .001f :
+                            l.Point.LengthSquared() <= Bath.Radius * Bath.Radius * .2f + .001f), "central refill");
+                        GD.Print($"Central refill: {added} pieces, last lift in {rising.Max(l => l.Toy.RiseTime):F2}s");
+                        reserve = Underwater;
+                        if (stage == 2) Snapshot("surfacing");
+                        if (NewYear) Snapshot("new-year-restock");
+                    }
                     int Count(int k) => Game.Slots.Count(s => s == k);
                     int slot = Game.Slots.Count;
                     // Select a whole visible set when possible, or toss to uncover another side.
@@ -398,19 +411,6 @@ public partial class Table
                         pickedKinds[pick.k]++;
                         if (NewYear && Underwater == 0 && toys.Count == 12) Snapshot("new-year-last-12");
                         Expect(toys.Count + Game.Slots.Count + 3 * Game.Matched + Underwater == total && toys.Count + Game.Slots.Count <= supply.Limit, "item conservation");
-                        if (Underwater < reserve)
-                        {
-                            int added = reserve - Underwater;
-                            Expect(added == Math.Min(reserve, supply.Limit - supply.RefillAt), "batch size");
-                            Expect(rising.Count >= added && rising.TakeLast(added).All(l => NewYear ?
-                                Mathf.Abs(l.Point.X) <= NewYearRoom.HalfWidth * Mathf.Sqrt(.2f) + .001f &&
-                                Mathf.Abs(l.Point.Y) <= NewYearRoom.HalfDepth * Mathf.Sqrt(.2f) + .001f :
-                                l.Point.LengthSquared() <= Bath.Radius * Bath.Radius * .2f + .001f), "central refill");
-                            GD.Print($"Central refill: {added} pieces, last lift in {rising.Max(l => l.Toy.RiseTime):F2}s");
-                            reserve = Underwater;
-                            if (stage == 2) Snapshot("surfacing");
-                            if (NewYear) Snapshot("new-year-restock");
-                        }
                         if (stage == 0 && i == 1) Snapshot("playing");
                         continue;
                     }
@@ -444,6 +444,7 @@ public partial class Table
             await Frames(5);
             Expect(Stage == 4 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 4");
             await WaitForWave();
+            int expectedCount = supply.Limit;
             while (Game.Matched < 16)
             {
                 var triple = toys.GroupBy(t => t.Kind).First(g => g.Count() >= 3).Take(3).ToArray();
@@ -453,7 +454,9 @@ public partial class Table
                     await Frames(13);
                 }
                 await WaitForWave();
-                Expect(toys.Count == supply.Limit - Game.Matched * 3 % (supply.Limit - supply.RefillAt) &&
+                expectedCount -= 3;
+                if (expectedCount <= supply.RefillAt) expectedCount += LevelInfo.RefillSize;
+                Expect(toys.Count == expectedCount &&
                     toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds), "endless batch refill");
             }
             Game.Tick(999);

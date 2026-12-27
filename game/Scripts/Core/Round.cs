@@ -4,8 +4,9 @@ using System.Linq;
 
 namespace Goose.Core;
 
-public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 66,
-    int RefillAt = 30, bool Endless = false, bool NewYear = false, float Dispersion = 1f)
+public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 72,
+    int RefillAt = 48, bool Endless = false, bool NewYear = false, float Dispersion = 1f,
+    int RefillSize = 6)
 {
     public const int NewYearIndex = 3;
     // SurfaceLimit includes buried and rising toys, plus space to return the tray.

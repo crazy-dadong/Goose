@@ -70,15 +70,27 @@ public class SupplyTests
         var all = new ToySupply(level with { SurfaceLimit = level.Sets * 3 }, new Random(17)).Opening();
         var supply = new ToySupply(level, new Random(17));
         AssertThat(supply.Opening().SequenceEqual(all.Take(supply.Limit))).IsTrue();
-        AssertThat(supply.Refill(31, 2).Any()).IsFalse();
-        var batch = supply.Refill(30, 2);
-        AssertThat(batch.Length).IsEqual(34);
-        AssertThat(batch.SequenceEqual(all.Skip(supply.Limit).Take(34))).IsTrue();
-        AssertThat(supply.Remaining).IsEqual(all.Length - supply.Limit - 34);
+        AssertThat(supply.Refill(49, 2).Any()).IsFalse();
+        var batch = supply.Refill(48, 2);
+        AssertThat(batch.Length).IsEqual(6);
+        AssertThat(batch.SequenceEqual(all.Skip(supply.Limit).Take(6))).IsTrue();
+        AssertThat(supply.Remaining).IsEqual(all.Length - supply.Limit - 6);
         int adjacent = all.Zip(all.Skip(1)).Count(p => p.First == p.Second);
         var grouped = new ToySupply(level with { SurfaceLimit = all.Length, Dispersion = 0 }, new Random(17)).Opening();
         AssertThat(adjacent * 3 < grouped.Zip(grouped.Skip(1)).Count(p => p.First == p.Second)).IsTrue();
         AssertThat(all.Take(supply.Limit).GroupBy(k => k).Any(g => g.Count() % 3 != 0)).IsTrue();
+    }
+
+    [TestCase]
+    public void OpeningIsLargerThanTheRecurringRefillBand()
+    {
+        var supply = new ToySupply(Level.All[0], new Random(12));
+        AssertThat(supply.Opening().Length).IsEqual(72);
+        AssertThat(supply.Refill(51, 0).Length).IsEqual(0);
+        AssertThat(supply.Refill(48, 0).Length).IsEqual(6);
+        AssertThat(supply.Refill(51, 0).Length).IsEqual(0);
+        AssertThat(supply.Refill(48, 0).Length).IsEqual(3);
+        AssertThat(supply.Remaining).IsEqual(0);
     }
 
     [TestCase]
@@ -118,7 +130,7 @@ public class SupplyTests
         void Refill()
         {
             int before = supply.Remaining;
-            int expected = surface.Count <= supply.RefillAt ? Math.Min(before, supply.Limit - surface.Count - round.Slots.Count) : 0;
+            int expected = surface.Count <= supply.RefillAt ? Math.Min(Math.Min(level.RefillSize, before), supply.Limit - surface.Count - round.Slots.Count) : 0;
             var batch = supply.Refill(surface.Count, round.Slots.Count);
             Check(batch.Length == expected && before == supply.Remaining + expected, "reserve balance");
             foreach (int kind in batch) delivered[kind]++;

@@ -1,6 +1,6 @@
 # 泡泡捞捞 · Goose
 
-从深水池里捞玩具，集齐三只同类就能送它们回家。取走支撑物，上面的玩具会滚进空隙。盆里剩 30 只左右时，新玩具从池底中央挤上来。
+从深水池里捞玩具，集齐三只同类就能送它们回家。取走支撑物，上面的玩具会滚进空隙。盆里剩 48 只左右时，新玩具从池底中央挤上来。
 
 <img src="wiki/美术设计/menu.png" width="245" alt="选关"> <img src="wiki/美术设计/stage3.png" width="245" alt="满月温泉">
 
@@ -25,6 +25,6 @@ Android ARM64 调试包位于 `builds/Goose-Android-arm64-debug.apk`。手机端
 
 ## 调整玩具堆的密度
 
-在 Godot 打开 `game/scenes/main/main.tscn`，选中根节点 **Table**。检查器中的 **Refill Thresholds** 设置补货阈值，五关默认都是 30。每次三消后，容器内（含正在上浮）不超过阈值时，按预排顺序补到 **Surface Limits** 指定的在场上限（默认 66 件，含收纳槽），库存不足时只补余量。**Dispersion** 控制同类在队列中的分散程度，0 表示成组三件相连，1 为默认的最大分散范围。
+在 Godot 打开 `game/scenes/main/main.tscn`，选中根节点 **Table**。检查器中的 **Refill Thresholds** 设置补货阈值，五关默认都是 48。**Surface Limits** 指定开局数量和在场上限（默认 72 件，含收纳槽）。每次三消后，容器内（含正在上浮）不超过阈值时，按预排顺序补一小批。**Refill Sizes** 控制每批件数，默认 6 件，库存不足时只补余量。**Dispersion** 控制同类在队列中的分散程度，0 表示成组三件相连，1 为默认的最大分散范围。
 
 [项目 Wiki](wiki/目录.md) · [构建和测试](wiki/工程与开发/技术方案.md) · [玩法与关卡](wiki/玩法设计/关卡.md)

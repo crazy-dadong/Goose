@@ -202,6 +202,18 @@ public partial class Table
                 {
                     using var atlas = hud.FestivalIcons.GetImage();
                     atlas.SavePng(ProjectSettings.GlobalizePath("res://../work/new-year-models.png"));
+                    var sampler = new System.Collections.Generic.List<byte>();
+                    foreach (int id in new[] { 7, 8, 28, 29, 0, 6, 24, 25, 27 })
+                    {
+                        using var clip = MakePickup(id);
+                        sampler.AddRange(clip.Data);
+                    }
+                    using var reel = new AudioStreamWav
+                    {
+                        Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = 32000, Data = sampler.ToArray()
+                    };
+                    Expect(reel.SaveToWav(ProjectSettings.GlobalizePath("res://../work/new-year-pickups.wav")) == Error.Ok,
+                        "export pickup audio preview");
                 }
                 foreach (int kind in new[] { 9, 19 })
                 {
@@ -381,6 +393,7 @@ public partial class Table
                         Click(pick.p!.Value);
                         await Frames(13);
                         pickedKinds[pick.k]++;
+                        if (NewYear && Underwater == 0 && toys.Count == 12) Snapshot("new-year-last-12");
                         Expect(toys.Count + Game.Slots.Count + 3 * Game.Matched + Underwater == total && toys.Count + Game.Slots.Count <= supply.Limit, "item conservation");
                         if (Underwater < reserve)
                         {

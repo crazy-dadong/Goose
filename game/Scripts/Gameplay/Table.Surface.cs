@@ -30,7 +30,7 @@ public partial class Table
         foreach (int kind in order)
         {
             var toy = CreateToy(kind);
-            if (placed.Count + submerged.Count >= baseCount && (NewYear ? FestivalSizes[kind] <= 1f : Sizes[kind] <= .8f))
+            if (placed.Count + submerged.Count >= baseCount && (NewYear ? FestivalSizes[kind] <= 1.28f : Sizes[kind] <= .8f))
             {
                 submerged.Add(toy);
                 continue;

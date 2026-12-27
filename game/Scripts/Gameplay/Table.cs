@@ -49,10 +49,10 @@ public partial class Table : Node3D
     static readonly float[] Sizes = [1.39f, 1.16f, .67f, 1.32f, .80f, 1.05f, .75f, .58f, .94f, .80f];
     static readonly float[] FestivalSizes =
     [
-        1.39f, 1.22f, 1.34f, 1.32f, 1.36f, 1.60f, .95f, 1.16f,
-        .95f, 1.54f, 1.24f, 1.44f, 1.24f, 1.41f, .84f, 1.3f,
-        1.02f, 1.37f, 1.39f, 1.38f, 1.04f, 1.47f, 1.26f, 1.28f,
-        1.29f, 1.34f, 1.33f, 1.47f, 1.35f, 1.15f, 1.36f, 1.06f
+        1.45f, 1.30f, 1.39f, 1.40f, 1.52f, 1.70f, 1.24f, 1.46f,
+        1.28f, 1.61f, 1.37f, 1.53f, 1.40f, 1.51f, 1.07f, 1.45f,
+        1.25f, 1.54f, 1.49f, 1.44f, 1.26f, 1.56f, 1.36f, 1.43f,
+        1.44f, 1.49f, 1.49f, 1.55f, 1.47f, 1.37f, 1.48f, 1.31f
     ];
     float SizeOf(int kind) => NewYear ? FestivalSizes[kind] * 1.41f :
         Sizes[kind] * (1.1f - (LevelInfo.Endless ? Level.NewYearIndex : Stage) * .05f) * 1.25f;
@@ -64,6 +64,7 @@ public partial class Table : Node3D
         Cleared = settings.GetValue("game", "cleared", 0).AsInt32();
         Muted = settings.GetValue("game", "mute", false).AsBool();
         AddChild(sound);
+        foreach (var voice in pickupVoices) AddChild(voice);
         SetupView();
         AddChild(bath);
         // A rising toy pushes the pile from below. It can cross the support
@@ -253,7 +254,8 @@ public partial class Table : Node3D
         foreach (var toy in toys)
             if ((toy.Position - hit.Position).Length() < (toy.Radius + hit.Radius) * 1.4f)
                 toy.Sleeping = false;
-        Tone(440 + Game.Slots.Count * 49);
+        if (NewYear) PlayPickup(hit.Kind);
+        else Tone(440 + Game.Slots.Count * 49);
     }
 
     public void Pause(bool pause)
@@ -262,7 +264,17 @@ public partial class Table : Node3D
         Mode = pause ? Screen.Pause : Screen.Play;
         foreach (var toy in toys) toy.Freeze = pause || toy.RiseTime > 0;
     }
-    public void ToggleMute() { Muted = !Muted; Save(); Tone(660); }
+    public void ToggleMute()
+    {
+        Muted = !Muted;
+        if (Muted)
+        {
+            sound.Stop();
+            foreach (var voice in pickupVoices) voice.Stop();
+        }
+        Save();
+        Tone(660);
+    }
     void Save()
     {
         if (OS.GetCmdlineUserArgs().Contains("--smoke")) return;

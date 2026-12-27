@@ -29,6 +29,7 @@ void fragment() {
     vec2 p = grain_axis.y > .6 ? local.xz : (grain_axis.x > .6 ? local.zy : local.xy);
     float speck = hash(floor(p*235.));
     float rough = .32;
+    float specular = .5;
     float metal = 0.;
     vec3 glow = vec3(0.);
     bool gilt = distance(c,vec3(1.,.769,.306)) < .012 ||
@@ -64,20 +65,45 @@ void fragment() {
             rough = c.r < .16 && c.b < .18 ? .67 : .23;
         }
         if (finish == 0 || finish == 19 || finish == 6 || finish == 23 || finish == 21) {
-            float weave = sin(149.*p.x)*sin(149.*p.y);
-            base *= .86 + .19*speck + .08*weave;
-            rough = .83;
-            RIM = .22;
-            RIM_TINT = .8;
+            // At a distance fade the thread pattern before it aliases.
+            float thread = finish == 0 ? 27. : 36.;
+            vec2 yarn = p*thread + .1*noise(p*11.);
+            float detail = 1.-smoothstep(.22,.62,max(fwidth(yarn.x),fwidth(yarn.y)));
+            vec2 rib = cos(yarn*6.28318);
+            float cross_thread = sin(yarn.x*3.14159)*sin(yarn.y*3.14159);
+            float weave = mix(rib.x,rib.y,.5+.5*cross_thread);
+            float lint = noise(p*75.);
+            base *= .78+.23*lint+.18*weave*detail+.13*noise(p*13.);
+            rough = .95;
+            specular = .13;
+            RIM = .32;
+            RIM_TINT = .88;
+            if (finish == 0 && c.r < .22) {
+                rough = .23;
+                specular = .48;
+                RIM = 0.;
+            }
         } else if (finish == 14 || finish == 17 || finish == 16) {
             base *= .91 + .15*speck;
             rough = .55;
         } else if (finish == 28 || finish == 29 || finish == 31) {
             rough = .19;
             base *= .88 + .18*noise(p*14.);
-        } else if (finish == 10 || finish == 12 || finish == 3) {
-            glow = base*.13;
-            rough = .49;
+        } else if (finish == 10 || finish == 12 || finish == 3 || finish == 11 || finish == 13) {
+            float fibers = noise(p*vec2(53.,12.))*.55 + noise(p*vec2(13.,67.))*.45;
+            float light = .24;
+            if (finish == 10 && c.r > .7 && c.g < .2) {
+                float longitude = atan(local.x,local.z);
+                float ribs = pow(.5+.5*cos(12.*longitude),12.);
+                float silk = .5+.5*cos(84.*local.y);
+                base *= .92-.22*ribs+.05*silk;
+                light = .55*exp(-4.2*local.y*local.y)*(1.-.64*ribs);
+                base += vec3(.32,.088,.003)*light;
+            }
+            base *= .75 + .44*fibers;
+            glow = base*light;
+            rough = .79;
+            specular = .19;
             if (finish == 3) base *= .84 + .16*cos(local.z*46.);
         }
     }
@@ -88,6 +114,17 @@ void fragment() {
         float band = pow(abs(dot(reflect(-VIEW,NORMAL),normalize(vec3(.25,.85,.46)))),12.);
         glow += base*(.08 + .55*band);
     }
+    if (finish == 7 || finish == 8 || (finish == 9 && gilt)) {
+        // Warm polished faces, darker stamped recesses and a narrow reflection.
+        float shine = dot(reflect(-VIEW,NORMAL),normalize(vec3(.45,.83,.33)));
+        float polish = pow(abs(shine),16.);
+        float stamp = smoothstep(.4,.66,c.g);
+        base = mix(vec3(.67,.245,.009),vec3(1.,.645,.027),stamp);
+        glow = base*(.21+.54*polish) + vec3(.07,.027,0.);
+        metal = .66;
+        rough = .19+.04*speck;
+    }
+    SPECULAR = specular;
     ALBEDO = base;
     METALLIC = metal;
     ROUGHNESS = rough;

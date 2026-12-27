@@ -194,7 +194,7 @@ public partial class Table
                 Click(hud.BottomPoint(new(360,1106)));
                 await Frames(200);
                 await WaitForWave();
-                Expect(Stage == Level.NewYearIndex && NewYear && toys.Count == 48, "New Year menu entry");
+                Expect(Stage == Level.NewYearIndex && NewYear && toys.Count == supply.Limit, "New Year menu entry");
                 await Settle();
                 GD.Print($"New Year settled peak {toys.Max(t => t.Position.Y):F2}, visible {toys.Count(t => Target(t) != null)}/{toys.Count}");
                 Snapshot("new-year-room");
@@ -222,8 +222,11 @@ public partial class Table
                     using var rimRay = ring.IntersectRay(new(.66f, 3, 0), Vector3.Down);
                     Expect(centerRay.Count == 0 && rimRay.Count > 0, "festival ring has a pick-through center");
                 }
+                // The shuffled opening no longer guarantees any particular species.
+                Fill([0, 1, 2, 3, .. toys.Select(t => t.Kind).Skip(4)]);
+                await WaitForWave();
                 var animated = toys.Where(t => t.Visual.GetChildCount() > 0).GroupBy(t => t.Kind).Select(g => g.First()).ToArray();
-                Expect(animated.Length == 4 && animated.All(t => t.Kind < 4), "four animated species in opening batch");
+                Expect(animated.Length == 4 && animated.All(t => t.Kind < 4), "four animated species");
                 var parts = animated.Select(t => t.Visual.GetChild<Node3D>(0)).ToArray();
                 var initial = parts.Select(p => p.Basis).ToArray();
                 var moved = new bool[parts.Length];
@@ -279,7 +282,7 @@ public partial class Table
             await Frames(4);
             Click(hud.BottomPoint(new(266,1130)));
             await Frames(110);
-            Expect(toys.All(t => (t.Position - center).Slide(Vector3.Up).Length() < Bath.Radius && t.Position.Y > 0), "containment");
+            Expect(toys.All(t => (t.Position - center).Slide(Vector3.Up).Length() < Bath.Radius && t.Position.Y > SupportHeight(t)), "containment");
             var pos = toys.OrderByDescending(t => t.Position.Y).Select(Target).First(p => p.HasValue)!.Value;
             using (var move = new InputEventMouseMotion { Position = pos }) _Input(move);
             await Frames(3);
@@ -376,7 +379,8 @@ public partial class Table
                 int total = Level.All[stage].Sets * 3;
                 Expect(Stage == stage && toys.Count == supply.Limit && toys.Count + Underwater == total, "level transition");
                 var pickedKinds = new int[LevelInfo.Kinds];
-                int picks = 0, itemUses = 0, waits = 0, waves = 0;
+                int picks = 0, itemUses = 0, waits = 0;
+                int reserve = Underwater;
                 for (int i = 0; i < total * 4 && Mode == Screen.Play; i++)
                 {
                     int Count(int k) => Game.Slots.Count(s => s == k);
@@ -389,7 +393,6 @@ public partial class Table
                     if (pick.p.HasValue)
                     {
                         picks++;
-                        int reserve = Underwater;
                         Click(pick.p!.Value);
                         await Frames(13);
                         pickedKinds[pick.k]++;
@@ -397,18 +400,23 @@ public partial class Table
                         Expect(toys.Count + Game.Slots.Count + 3 * Game.Matched + Underwater == total && toys.Count + Game.Slots.Count <= supply.Limit, "item conservation");
                         if (Underwater < reserve)
                         {
-                            waves++;
                             int added = reserve - Underwater;
-                            Expect(added == Math.Min(reserve, supply.Limit - supply.RefillAt) &&
-                                toys.Count(t => t.RiseTime > 0) == added, "wave starts underwater at the threshold");
-                            await Frames(61);
-                            if (stage == 2 && waves == 1) Snapshot("surfacing");
-                            if (NewYear && waves == 1) Snapshot("new-year-restock");
-                            await WaitForWave();
-                            if (NewYear)
-                                GD.Print($"Restock {waves}: {toys.Count} pieces, peak {toys.Max(t => t.Position.Y):F2}");
+                            Expect(added == Math.Min(reserve, supply.Limit - supply.RefillAt), "batch size");
+                            Expect(rising.Count >= added && rising.TakeLast(added).All(l => NewYear ?
+                                Mathf.Abs(l.Point.X) <= NewYearRoom.HalfWidth * Mathf.Sqrt(.2f) + .001f &&
+                                Mathf.Abs(l.Point.Y) <= NewYearRoom.HalfDepth * Mathf.Sqrt(.2f) + .001f :
+                                l.Point.LengthSquared() <= Bath.Radius * Bath.Radius * .2f + .001f), "central refill");
+                            GD.Print($"Central refill: {added} pieces, last lift in {rising.Max(l => l.Toy.RiseTime):F2}s");
+                            reserve = Underwater;
+                            if (stage == 2) Snapshot("surfacing");
+                            if (NewYear) Snapshot("new-year-restock");
                         }
                         if (stage == 0 && i == 1) Snapshot("playing");
+                        continue;
+                    }
+                    if (rising.Count > 0)
+                    {
+                        await Frames(20);
                         continue;
                     }
                     // Undo and return free slot space, so only spend them when
@@ -427,36 +435,30 @@ public partial class Table
                 Expect(Game.State == Outcome.Won, "stalemate without win");
                 await Frames(10);
                 Expect(Game.State == Outcome.Won && toys.Count == 0 && Underwater == 0, "win");
-                int waveSize = supply.Limit - supply.RefillAt;
-                Expect(waves == (total - supply.Limit + waveSize - 1) / waveSize, "expected number of waves");
                 if (NewYear) Expect(pickedKinds.Length == Toy.FestivalNames.Length && pickedKinds.All(count => count >= 6),
                     "New Year delivers two triples of all 32 species");
-                GD.Print($"Level {stage + 1} cleared: {waves} waves, cap {supply.Limit}, {picks} picks, {itemUses} tool attempts");
+                GD.Print($"Level {stage + 1} cleared: {total - supply.Limit} replenished pieces, cap {supply.Limit}, {picks} picks, {itemUses} tool attempts");
                 if (stage == 0) Snapshot("win");
                 Click(hud.ModalPoint(new(360,660)));
             }
             await Frames(5);
             Expect(Stage == 4 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 4");
             await WaitForWave();
-            for (int wave = 0; wave < 2; wave++)
+            while (Game.Matched < 16)
             {
-                while (toys.Count > supply.RefillAt)
+                var triple = toys.GroupBy(t => t.Kind).First(g => g.Count() >= 3).Take(3).ToArray();
+                foreach (var toy in triple)
                 {
-                    var triple = toys.GroupBy(t => t.Kind).First(g => g.Count() >= 3).Take(3).ToArray();
-                    foreach (var toy in triple)
-                    {
-                        Pick(toy);
-                        await Frames(13);
-                    }
-                    if (rising.Count != 0) break;
+                    Pick(toy);
+                    await Frames(13);
                 }
-                Expect(toys.Count == supply.Limit && rising.Count == supply.Limit - supply.RefillAt &&
-                    toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds), "endless random wave");
                 await WaitForWave();
+                Expect(toys.Count == supply.Limit - Game.Matched * 3 % (supply.Limit - supply.RefillAt) &&
+                    toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds), "endless batch refill");
             }
             Game.Tick(999);
             await Frames(5);
-            Expect(Mode == Screen.Play && Game.Matched == 24, "endless has no win or timeout");
+            Expect(Mode == Screen.Play && Game.Matched == 16, "endless has no win or timeout");
             Start(2);
             Game.Tick(999);
             await Frames(5);

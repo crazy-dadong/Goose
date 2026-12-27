@@ -7,7 +7,7 @@ namespace Goose.Gameplay;
 /// <summary>The visible bath and pick rays use the same level waterline and rim.</summary>
 public partial class Bath : Node3D
 {
-    public const float WaterY = 1.18f, RimY = 1.46f;
+    public const float WaterY = -.4f, RimY = 2.98f;
     public const float Radius = 6.72f;
     public const float RadiusScale = Radius / 6f;
     const float BottomY = -1.34f;
@@ -24,7 +24,7 @@ public partial class Bath : Node3D
     {
         Name = "Spa";
         AddSurface("Tiles", new PlaneMesh { Size = new(140, 140) }, "tiles", -1.4f);
-        // The top face seals the bowl at 90% of its depth. Hidden objects must
+        // The top face seals the bowl at the pick waterline. Hidden objects must
         // not bleed through the colour or depth buffer as they surface.
         water = AddSurface("Water", new CylinderMesh
         {
@@ -162,6 +162,8 @@ public partial class Bath : Node3D
             Sweep(name, color, profile.Length, flutes > 0 ? flutes * 8 : 160, (i, a) =>
             {
                 var (radius, y) = profile[i];
+                // Stretch the straight wall, keeping the foot and rim profiles intact.
+                y += (RimY - 1.46f) * Mathf.Clamp((y + .64f) / 1.1f, 0, 1);
                 radius *= RadiusScale;
                 if (flutes > 0) radius += .046f * Mathf.Cos(flutes * a);
                 return new(radius * Mathf.Sin(a), y, radius * Mathf.Cos(a));
@@ -173,11 +175,10 @@ public partial class Bath : Node3D
             (6.31f, .46f), (6.33f, 1.04f), (6.26f, 1.16f));
         Ring("BrassBead", Brass, 0, (6.29f, .88f), (6.40f, .92f), (6.42f, 1.04f), (6.36f, 1.10f));
         Ring("Porcelain", Ivory, 0, (6.27f, 1.02f), (6.44f, 1.07f), (6.52f, 1.18f), (6.51f, 1.31f),
-            (6.46f, 1.4f), (6.34f, RimY), (6.16f, RimY), (6.04f, 1.39f), (5.98f, 1.27f),
+            (6.46f, 1.4f), (6.34f, 1.46f), (6.16f, 1.46f), (6.04f, 1.39f), (5.98f, 1.27f),
             (5.98f, 1.14f), (6.02f, 1.00f));
-        Ring("Lining", "84d9d6", 0, (6.02f, 1.00f), (5.98f, .64f), (5.955f, .2f),
-            (5.88f, .04f), (5.73f, -.08f), (5.6f, -.5f), (5.35f, -.9f), (4.75f, -1.18f),
-            (3.6f, -1.3f), (2.2f, BottomY), (0f, BottomY));
+        Ring("Lining", "84d9d6", 0, (6.02f, 1.00f), (5.98f, .64f),
+            (5.98f, -.64f), (5.96f, -1.03f), (5.80f, -1.22f), (5.2f, BottomY), (0f, BottomY));
     }
 
     void Faucet()

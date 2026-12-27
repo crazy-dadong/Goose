@@ -19,9 +19,9 @@ public partial class Hud : Node2D
     static readonly string[] ToolNames = ["撤回", "颠盆", "移出", "洗牌"];
     Screen drawnMode;
     (Screen mode, int stage, int time, int cd, int slots, int matched, bool muted) last;
-    float flight, burst, wave, clock;
+    float flight, burst, clock;
     Vector2 from, to;
-    int kind, waveCount;
+    int kind;
     Rect2 viewport = new(0, 0, 720, 1280);
     Vector2 top, bottom, modal, origin;
     float fit = 1;
@@ -52,17 +52,11 @@ public partial class Hud : Node2D
     }
     public void Reset()
     {
-        flight = burst = wave = 0;
+        flight = burst = 0;
         buttons.Clear();
         QueueRedraw();
     }
     public void Burst() => burst = .56f;
-    public void Wave(int count)
-    {
-        waveCount = count;
-        wave = 2.6f;
-        QueueRedraw();
-    }
     public void Fly(int id, Vector2 start, int slot)
     {
         kind = id;
@@ -79,7 +73,6 @@ public partial class Hud : Node2D
         // A stationary HUD reuses its canvas draw commands between timer ticks.
         if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0) QueueRedraw();
         last = current;
-        if (wave > 0 && (wave -= (float)delta) <= 0) QueueRedraw();
         flight -= (float)delta;
         burst -= (float)delta;
     }
@@ -360,10 +353,9 @@ public partial class Hud : Node2D
         }
         bool full = g.Slots.Count == 6;
         string hint = full ? "只剩一格！凑齐三件或使用道具" :
-            wave > 0 ? (Table.NewYear ? $"又开出 {waveCount} 件年货！" : $"新一波！{waveCount} 只玩具浮上来啦") :
-            Table.LevelInfo.Endless || Table.Underwater > 0 ? (Table.NewYear ?
-            $"箱里和槽里共剩 {Table.RefillAt} 件时补货" : $"盆里和槽里共剩 {Table.RefillAt} 只时浮出新一批") :
-            "最后一批  ·  拖动转视角";
+            Table.LevelInfo.Endless || Table.Underwater > 0 ?
+            (Table.NewYear ? "拖动转视角，摇箱翻出底层年货" : "拖动转视角，颠盆翻出底层玩具") :
+            "只剩眼前这些了  ·  拖动转视角";
         Box(57, 1207, 606, 54, 27, full ? "af402aee" : Table.NewYear ? "872c36ed" : "143e49dd", "ffffff77", 2);
         Label(hint, 360, 1234, 23, Cream);
     }

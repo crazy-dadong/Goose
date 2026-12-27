@@ -4,18 +4,18 @@ using System.Linq;
 
 namespace Goose.Core;
 
-public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 48,
-    int RefillAt = 12, bool Endless = false, bool NewYear = false)
+public record Level(string Name, int Kinds, int Sets, int Seconds, int SurfaceLimit = 66,
+    int RefillAt = 30, bool Endless = false, bool NewYear = false, float Dispersion = 1f)
 {
     public const int NewYearIndex = 3;
     // SurfaceLimit includes buried and rising toys, plus space to return the tray.
     // The camera and the geometry determine which parts of the pile are pickable.
     public static readonly Level[] All = [
-        new("初夏池塘", 5, 27, 210, SurfaceLimit: 48),
-        new("荷叶派对", 7, 29, 240, SurfaceLimit: 51, RefillAt: 15),
-        new("满月温泉", 10, 41, 270, SurfaceLimit: 54, RefillAt: 18),
-        new("新春开箱", 32, 64, 420, SurfaceLimit: 48, RefillAt: 18, NewYear: true),
-        new("无尽浴场", 10, 0, 0, SurfaceLimit: 54, RefillAt: 18, Endless: true)
+        new("初夏池塘", 5, 27, 210),
+        new("荷叶派对", 7, 29, 240),
+        new("满月温泉", 10, 41, 270),
+        new("新春开箱", 32, 64, 420, NewYear: true),
+        new("无尽浴场", 10, 0, 0, Endless: true)
     ];
 
     public int[] Deal(Random random)

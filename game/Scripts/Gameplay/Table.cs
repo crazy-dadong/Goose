@@ -16,6 +16,7 @@ public partial class Table : Node3D
     // Override individual level limits from the main scene's inspector.
     [Export] public int[] SurfaceLimits { get; set; } = Level.All.Select(level => level.SurfaceLimit).ToArray();
     [Export] public int[] RefillThresholds { get; set; } = Level.All.Select(level => level.RefillAt).ToArray();
+    [Export(PropertyHint.Range, "0,1,0.05")] public float Dispersion { get; set; } = 1f;
     public Level LevelInfo { get; private set; } = null!;
     public bool NewYear => LevelInfo.NewYear;
     public Round Game { get; private set; } = null!;
@@ -36,7 +37,6 @@ public partial class Table : Node3D
     NewYearRoom? newYearRoom;
     ToySupply supply = null!;
     public int Underwater => supply.Remaining;
-    public int RefillAt => supply.RefillAt;
     const float SupportY = Bath.WaterY - .52f;
     const float RodSupportY = Bath.WaterY - .04f;
     const uint ToyLayer = 1, SupportLayer = 2, RodSupportLayer = 4, BoxSupportLayer = 8;
@@ -109,7 +109,8 @@ public partial class Table : Node3D
         LevelInfo = LevelInfo with
         {
             SurfaceLimit = LevelOverride(SurfaceLimits, index, LevelInfo.SurfaceLimit),
-            RefillAt = LevelOverride(RefillThresholds, index, LevelInfo.RefillAt)
+            RefillAt = LevelOverride(RefillThresholds, index, LevelInfo.RefillAt),
+            Dispersion = Dispersion
         };
         bath.Visible = !NewYear;
         lighting.AmbientLightEnergy = NewYear ? .26f : .38f;
@@ -132,7 +133,7 @@ public partial class Table : Node3D
         supply = new ToySupply(LevelInfo, random);
         ResetView();
         hud.Reset();
-        Fill(supply.Refill([], Game.Slots));
+        Fill(supply.Opening());
     }
 
     static int LevelOverride(int[] settings, int stage, int fallback)
@@ -201,12 +202,8 @@ public partial class Table : Node3D
                     Tone(820);
                     if (Game.State == Outcome.Playing)
                     {
-                        var batch = supply.Refill(toys.Select(t => t.Kind).ToArray(), Game.Slots);
-                        if (batch.Length > 0)
-                        {
-                            Surface(batch);
-                            hud.Wave(batch.Length);
-                        }
+                        var batch = supply.Refill(toys.Count, Game.Slots.Count);
+                        if (batch.Length > 0) QueueLifts(batch.Select(CreateToy).ToList(), .09f, central: true);
                     }
                 }
             }
@@ -305,7 +302,7 @@ public partial class Table : Node3D
         else if (id == 3)
         {
             if (!Game.Shuffle()) return;
-            Fill(supply.Shuffle(toys.Select(t => t.Kind).ToArray(), Game.Slots));
+            Fill(supply.Shuffle(toys.Select(t => t.Kind).ToArray()));
         }
         else
         {

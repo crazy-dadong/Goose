@@ -90,7 +90,7 @@ public partial class Table
         // Allow headroom for the top tier, especially on shorter displays.
         float distance = Distance + Mathf.Clamp((supply?.Limit ?? 0) - 30, 0, 30) * .075f;
         if (NewYear) distance += 2.5f;
-        camera.Position = Vector3.Up * Bath.WaterY +
+        camera.Position = Vector3.Up * (NewYear ? 1.65f : 1.18f) +
             new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * distance;
         // Frame the basin above center, leaving room for the tray at the bottom
         // and the pile's peak at the top.

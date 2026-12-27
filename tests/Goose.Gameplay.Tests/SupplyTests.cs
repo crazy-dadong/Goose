@@ -17,10 +17,10 @@ public class SupplyTests
         {
             var supply = new ToySupply(level, new Random(42));
             AssertThat(supply.Limit).IsEqual(level.SurfaceLimit);
-            var first = supply.Refill(Array.Empty<int>(), Array.Empty<int>());
+            var first = supply.Opening();
             AssertThat(first.Length).IsEqual(level.SurfaceLimit);
             // Moving two pieces into the tray doesn't open space for a new wave.
-            AssertThat(supply.Refill(first[2..], first[..2]).Length).IsEqual(0);
+            AssertThat(supply.Refill(first.Length - 2, 2).Any()).IsFalse();
             AssertThat(supply.Remaining + first.Length).IsEqual(level.Sets * 3);
         }
     }
@@ -51,17 +51,34 @@ public class SupplyTests
     public void ShuffleKeepsReserveSizeAndCanRecoverATrappedPair()
     {
         var supply = new ToySupply(Level.All[2] with { SurfaceLimit = 12 }, new Random(123));
-        var initial = supply.Refill([], []);
+        var initial = supply.Opening();
         var pair = initial.GroupBy(k => k).First(g => g.Count() >= 2).Key;
-        var held = new[] { pair, pair };
         var rest = initial.ToList();
         rest.Remove(pair);
         rest.Remove(pair);
         int before = supply.Remaining;
-        var next = supply.Shuffle(rest, held);
+        var next = supply.Shuffle(rest);
         AssertThat(supply.Remaining).IsEqual(before);
         AssertThat(next.Length).IsEqual(rest.Count);
         AssertThat(next.Contains(pair)).IsTrue();
+    }
+
+    [TestCase]
+    public void BatchRefillKeepsTheOpeningOrderRegardlessOfTray()
+    {
+        var level = Level.All[3];
+        var all = new ToySupply(level with { SurfaceLimit = level.Sets * 3 }, new Random(17)).Opening();
+        var supply = new ToySupply(level, new Random(17));
+        AssertThat(supply.Opening().SequenceEqual(all.Take(supply.Limit))).IsTrue();
+        AssertThat(supply.Refill(31, 2).Any()).IsFalse();
+        var batch = supply.Refill(30, 2);
+        AssertThat(batch.Length).IsEqual(34);
+        AssertThat(batch.SequenceEqual(all.Skip(supply.Limit).Take(34))).IsTrue();
+        AssertThat(supply.Remaining).IsEqual(all.Length - supply.Limit - 34);
+        int adjacent = all.Zip(all.Skip(1)).Count(p => p.First == p.Second);
+        var grouped = new ToySupply(level with { SurfaceLimit = all.Length, Dispersion = 0 }, new Random(17)).Opening();
+        AssertThat(adjacent * 3 < grouped.Zip(grouped.Skip(1)).Count(p => p.First == p.Second)).IsTrue();
+        AssertThat(all.Take(supply.Limit).GroupBy(k => k).Any(g => g.Count() % 3 != 0)).IsTrue();
     }
 
     [TestCase]
@@ -101,34 +118,26 @@ public class SupplyTests
         void Refill()
         {
             int before = supply.Remaining;
-            int used = surface.Count + round.Slots.Count;
-            int[] batch = supply.Refill(surface, round.Slots);
-            Check(before == supply.Remaining + batch.Length && supply.Remaining >= 0, "reserve debit");
-            Check(batch.All(k => k >= 0 && k < level.Kinds), "invalid kind");
+            int expected = surface.Count <= supply.RefillAt ? Math.Min(before, supply.Limit - surface.Count - round.Slots.Count) : 0;
+            var batch = supply.Refill(surface.Count, round.Slots.Count);
+            Check(batch.Length == expected && before == supply.Remaining + expected, "reserve balance");
             foreach (int kind in batch) delivered[kind]++;
-            int free = supply.Limit - used;
-            Check(batch.Length == (used <= supply.RefillAt ? Math.Min(free, before) : 0), "refill threshold");
             surface.AddRange(batch);
             int active = surface.Count + round.Slots.Count;
             Check(active <= supply.Limit, "surface limit");
             Check(active + supply.Remaining + round.Matched * 3 == total, "toy conservation");
-            if (batch.Length > 0 && supply.Remaining > 0)
-            {
-                int available = surface.Concat(round.Slots).GroupBy(k => k).Sum(g => g.Count() / 3);
-                Check(available * 3 >= active - supply.RefillAt, "too few triples to reach the next wave");
-            }
         }
 
         void Pick(int kind)
         {
             Check(surface.Remove(kind), "tried to pick a submerged toy");
-            round.Pick(kind);
-            Refill();
+            if (round.Pick(kind)) Refill();
         }
 
+        surface.AddRange(supply.Opening());
+        foreach (int kind in surface) delivered[kind]++;
         Refill();
-        // Some runs carry an unmatched piece across waves, so a supplier that
-        // ignores the tray cannot pass by dealing only to an empty tray.
+        // Carry an unmatched piece through subsequent refills on alternate runs.
         if ((seed & 1) != 0) Pick(surface[random.Next(surface.Count)]);
         for (int step = 0; step < level.Sets; step++)
         {

@@ -52,7 +52,7 @@ void fragment() {
         if (finish == -1 && local.y > 2. && c.r > .90 && c.g < .34) {
             glow = vec3(1.,.122,.013)*(.36 + .5*abs(dot(NORMAL, VIEW)));
         }
-        if (finish == -1 && abs(local.y-.73) < .02) {
+        if (finish == -1 && abs(local.y+.6) < .02) {
             vec2 margin = vec2(6.65,5.3)-abs(local.xz);
             base *= .48 + .52*smoothstep(0.,.67,min(margin.x,margin.y));
         }

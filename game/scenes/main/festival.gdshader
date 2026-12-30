@@ -105,6 +105,65 @@ void fragment() {
             rough = .79;
             specular = .19;
             if (finish == 3) base *= .84 + .16*cos(local.z*46.);
+        } else if (finish == 1) {
+            // Car paint: clear coat over metallic flake.
+            rough = .17;
+            specular = .68;
+            metal = .10;
+            base *= .94 + .12*noise(p*9.);
+            RIM = .22;
+            RIM_TINT = .95;
+        } else if (finish == 2) {
+            // Doped enamel over alloy.
+            rough = .24;
+            specular = .55;
+            metal = .18;
+            base *= .96 + .08*noise(p*12.);
+        } else if (finish == 4) {
+            // Molded plastic with a faint sheen break-up.
+            rough = .28;
+            specular = .6;
+            base *= .96 + .08*noise(p*16.);
+        } else if (finish == 5) {
+            // Foam: matte with a slightly fuzzy edge.
+            rough = .93;
+            specular = .05;
+            base *= .88 + .22*noise(p*40.);
+            RIM = .3;
+            RIM_TINT = .8;
+        } else if (finish == 6 || finish == 20) {
+            // Paper: dry matte with fiber speckle.
+            rough = .74;
+            specular = .14;
+            base *= .9 + .16*noise(p*34.);
+        } else if (finish == 18) {
+            // Candy: glossy sugar shell, hint of translucency at the rim.
+            rough = .12;
+            specular = .7;
+            base += base*.2*pow(1.-abs(dot(NORMAL, VIEW)), 2.);
+        } else if (finish == 24) {
+            // Drum: silk-wrapped body, drier parchment heads.
+            rough = .5;
+            specular = .3;
+            base *= .9 + .18*noise(p*vec2(30., 12.));
+        } else if (finish == 26) {
+            // Rattle: lacquered wood with a glossy head.
+            float grain = noise(vec2(p.x*40., p.y*4.));
+            base *= .86 + .2*grain;
+            rough = .38;
+            specular = .45;
+        } else if (finish == 27) {
+            // Bamboo: vertical grain with node sheen.
+            float grain = noise(vec2(p.x*60., p.y*3.));
+            base *= .8 + .35*grain;
+            rough = .42 + .2*grain;
+            specular = .35;
+        } else if (finish == 30) {
+            // Woven basket: coarse straw with dark gaps.
+            float straw = noise(p*vec2(48., 48.));
+            base *= .72 + .4*straw;
+            rough = .82;
+            specular = .12;
         }
     }
     if (gilt || finish == 7 || finish == 8 || finish == 25) {

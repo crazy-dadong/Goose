@@ -144,7 +144,7 @@ public partial class Toy
                     var radial = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
                     vertices.Add(center + radial*radius + Vector3.Up*y);
                     normals.Add((radial*(after.Y-before.Y) - Vector3.Up*(after.Radius-before.Radius)).Normalized());
-                    colors.Add(tint);
+                    colors.Add(Shade(tint, (radial*(after.Y-before.Y) - Vector3.Up*(after.Radius-before.Radius)).Normalized()));
                     if (i > 0 && j > 0) Quad(start + (j-1)*(sides+1) + i-1, sides+1);
                 }
             }
@@ -164,7 +164,7 @@ public partial class Toy
                 var normal = radial*Mathf.Cos(b) + Vector3.Up*Mathf.Sin(b);
                 vertices.Add(center + basis*(radial*radius + normal*tube));
                 normals.Add(basis*normal);
-                colors.Add(tint);
+                colors.Add(Shade(tint, basis*normal));
                 if (i > 0 && j > 0) Quad(start + (j-1)*(segments+1) + i-1, segments+1);
             }
         }
@@ -246,6 +246,19 @@ public partial class Toy
                 float z = -.56f + i*.235f;
                 Ball("632339", new(0,.185f,z), new(.445f,.164f,.048f), yaw:i*5-5);
             }
+            // Plush embroidery: lighter stripe cores, a forehead king mark and a
+            // stitched muzzle seam keep the cloth tiger hand-made at close range.
+            for (int i = 0; i < 3; i++)
+                Ball("7d3350", new(0,.245f,-.56f + i*.235f), new(.395f,.115f,.03f), yaw:i*5-5);
+            Ball("401520", new(0,.54f,.87f), new(.095f,.013f,.026f));
+            Ball("401520", new(0,.46f,.92f), new(.115f,.013f,.026f));
+            Ball("401520", new(0,.36f,.97f), new(.085f,.013f,.026f));
+            Ball("401520", new(0,.45f,.925f), new(.013f,.10f,.024f));
+            for (int i = 0; i < 10; i++)
+            {
+                float a = i*Mathf.Tau/10;
+                Ball("7b2333", new(Mathf.Cos(a)*.355f,-.05f,.88f + Mathf.Sin(a)*.178f), new(.019f,.019f,.019f));
+            }
             for (int s = -1; s <= 1; s += 2)
             {
                 Ball(Cream,new(s*.26f,.355f,.845f),new(.196f,.19f,.123f));
@@ -302,7 +315,7 @@ public partial class Toy
                 var length = Point(Math.Min(row+1,sections.Length-1),side)-Point(Math.Max(row-1,0),side);
                 vertices.Add(Point(row,side));
                 normals.Add(around.Cross(length).Normalized());
-                colors.Add(tint);
+                colors.Add(Shade(tint, around.Cross(length).Normalized()));
                 if (row > 0 && side > 0) Quad(start+(row-1)*(sides+1)+side-1,sides+1);
             }
         }
@@ -319,6 +332,9 @@ public partial class Toy
             Block("172534",new(0,-.212f,0),new(.548f,.062f,1.018f),.055f);
             Block("141b24",new(0,-.116f,1.04f),new(.32f,.065f,.035f),.029f);
             Block(chrome,new(0,-.11f,1.08f),new(.29f,.012f,.012f),.01f);
+            Hoop(Gold,new(0,.19f,.30f),.052f,.011f);
+            foreach (int s in new[] { -1,1 })
+                Block("0d4f7d",new(s*.585f,.06f,-.06f),new(.012f,.15f,.28f),.006f);
             Block(paint,new(0,.286f,-.92f),new(.574f,.038f,.116f),.034f);
             foreach (int s in new[] { -1,1 })
             {
@@ -351,6 +367,12 @@ public partial class Toy
                 (-.34f,.035f,.203f,.205f),(.24f,0,.284f,.287f),(.67f,0,.24f,.245f),(.73f,0,.017f,.017f));
             Ball("193956",new(0,.194f,.09f),new(.164f,.18f,.338f),pitch:-9);
             Hoop(steel,new(0,.173f,.14f),.175f,.013f,90);
+            Hoop("d8cfae",new(0,.05f,-.30f),.205f,.008f,90);
+            foreach (int s in new[] { -1,1 })
+            {
+                Stem(steel,new(s*.19f,-.09f,.20f),new(s*.58f,-.13f,.14f),.008f);
+                Stem(steel,new(s*.19f,-.09f,-.02f),new(s*.58f,-.13f,.02f),.008f);
+            }
             Ball(enamel,new(0,.255f,-.927f),new(.046f,.361f,.19f),pitch:-26);
             Ball(enamel,new(0,.133f,-.91f),new(.53f,.051f,.23f));
             foreach (int s in new[] { -1,1 })
@@ -398,6 +420,14 @@ public partial class Toy
                 }
             }
             Hoop(Gold,new(0,.531f,.23f),.103f,.023f,90);
+            // Barbels and a lateral line of lit scales catch the lantern glow.
+            foreach (int s in new[] { -1, 1 })
+            {
+                Stem("ffca73",new(s*.30f,.16f,.62f),new(s*.52f,.34f,.86f),.016f);
+                Stem("ffca73",new(s*.30f,.16f,.62f),new(s*.44f,.42f,.70f),.012f);
+                for (int j = 0; j < 6; j++)
+                    Ball("ffd98f",new(s*.40f,.02f,-.30f + j*.17f),new(.05f,.028f,.05f));
+            }
             Ball("cc1922",new(0,0,.898f),new(.094f,.068f,.044f));
             Moving(new(0,0,-.716f), Vector3.Up,.33f,part =>
             {
@@ -417,6 +447,12 @@ public partial class Toy
             Ball("8ae3f1", new(0,.35f,-.17f), new(.29f,.21f,.44f));
             Ball(Vermilion, new(0,.18f,.79f), new(.25f,.23f,.19f));
             Block(Jade, new(0,-.15f,-.28f), new(.20f,.32f,.21f), .14f);
+            // Grip rings, a trigger and a pump rod complete the moulded details.
+            foreach (float z in new[] { -.42f, -.28f, -.14f })
+                Hoop("e0891f",new(0,-.15f,z),.26f,.026f,90);
+            Block("ff6240",new(0,-.05f,.55f),new(.07f,.14f,.09f),.045f);
+            Stem("ffd24a",new(0,.36f,-.30f),new(0,.60f,-.42f),.05f);
+            Ball("ff6240",new(0,.64f,-.45f),new(.075f,.07f,.075f));
         }
 
         void FoamSword()
@@ -430,6 +466,10 @@ public partial class Toy
             Block("8558a9", new(0,0,-.36f), new(.42f,.12f,.13f), .105f);
             Block("35789b", new(0,0,-.68f), new(.118f,.095f,.29f), .093f);
             Ball(Gold, new(0,0,-.98f), new(.16f,.13f,.13f));
+            // Wrapped grip and a foam core seam keep the mould soft at close range.
+            foreach (float z in new[] { -.62f, -.50f, -.38f })
+                Hoop("6f4f8f",new(0,0,z),.135f,.03f,90);
+            Ball("e8f7ff",new(0,.09f,.37f),new(.045f,.62f,.05f),pitch:90);
         }
 
         void Envelope()
@@ -442,6 +482,10 @@ public partial class Toy
             Block(Red, Vector3.Zero, new(.50f,.09f,.83f), .075f);
             Block(Lacquer, new(0,.085f,-.45f), new(.44f,.028f,.29f), .025f);
             Ball(Gold, new(0,.12f,-.25f), new(.15f,.034f,.15f));
+            Block("d8a01c",new(0,.095f,-.62f),new(.44f,.012f,.02f),.006f);
+            foreach (int sx in new[] { -1,1 })
+            foreach (int sz in new[] { -1,1 })
+                Ball(LightGold,new(sx*.44f,.095f,sz*.78f),new(.035f,.028f,.035f));
             LuckMark(new(0,.101f,.18f), .62f);
         }
 
@@ -459,6 +503,12 @@ public partial class Toy
                 normals[i] = new Vector3((normal.X-1.32f*point.X*normal.Y)/1.12f,normal.Y,normal.Z/.62f).Normalized();
             }
             Ball(LightGold,new(0,.13f,0),new(.45f,.334f,.364f));
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i*Mathf.Tau/8 + .3f;
+                float r = .84f, x = r*Mathf.Cos(a);
+                Ball("c98a1f",new(x*1.12f,.08f + .66f*x*x,r*Mathf.Sin(a)*.62f),new(.05f,.045f,.05f));
+            }
         }
 
         void GoldBar()
@@ -475,6 +525,11 @@ public partial class Toy
             Block("e69a2e", new(0,-.054f,0), new(.49f,.20f,.78f), .13f);
             Block(Gold, new(0,.12f,0), new(.42f,.13f,.68f), .12f);
             Block(LightGold, new(0,.237f,0), new(.28f,.021f,.47f), .019f);
+            foreach (int s in new[] { -1,1 })
+            {
+                Block("8a4a10",new(s*.492f,.02f,-.30f),new(.012f,.09f,.16f),.006f);
+                Block("8a4a10",new(s*.492f,.02f,.30f),new(.012f,.09f,.16f),.006f);
+            }
         }
 
         void Coin()
@@ -494,6 +549,12 @@ public partial class Toy
                     Block(Lacquer, p, new(.115f,.137f,.118f), .048f,45);
                     Block("36b798", p, new(.078f,.16f,.078f), .055f,45);
                 }
+            }
+            // Milled edge studs so the bracelet reads as struck metal.
+            for (int i = 0; i < 16; i++)
+            {
+                float a = i*Mathf.Tau/16;
+                Ball(Gold,new(Mathf.Cos(a)*.855f,0,Mathf.Sin(a)*.855f),new(.028f,.05f,.028f),yaw:Mathf.RadToDeg(a));
             }
         }
 
@@ -529,6 +590,12 @@ public partial class Toy
                 Hoop("991626",new(0,y,0),radius,.011f);
             }
             Ball(Gold, new(0,.58f,0), new(.30f,.10f,.30f));
+            foreach (int i in new[] { 0, 2 })
+            {
+                float a = i*Mathf.Tau/4;
+                Ball(LightGold,new(Mathf.Cos(a)*.22f,.655f,Mathf.Sin(a)*.22f),new(.032f,.03f,.032f));
+                Ball(LightGold,new(Mathf.Cos(a)*.16f,-.655f,Mathf.Sin(a)*.16f),new(.028f,.026f,.028f));
+            }
             Ball("0a7466",new(0,-.712f,0),new(.079f,.085f,.079f));
             Tassel(new(0,-.985f,0),"da3521");
         }
@@ -570,6 +637,10 @@ public partial class Toy
             }
             Ball(Jade, new(0,.43f,.61f), new(.16f,.15f,.11f));
             Ball(Lacquer, new(0,-.11f,.64f), new(.31f,.13f,.096f));
+            foreach (int s in new[] { -1, 1 })
+                Ball(Cream,new(s*.42f,.40f,.62f),new(.10f,.05f,.07f),roll:s*24);
+            Hoop(Gold,new(0,-.30f,.52f),.075f,.022f,90);
+            Ball(LightGold,new(0,-.36f,.52f),new(.05f,.055f,.05f));
         }
 
         void PalaceLantern()
@@ -587,6 +658,16 @@ public partial class Toy
                 Block(Lacquer, post, new(.07f,.42f,.07f), .055f);
             }
             Ball(Red, new(0,.50f,0), new(.37f,.14f,.37f));
+            Stem(Gold,new(0,.60f,0),new(0,.76f,0),.028f);
+            Ball(LightGold,new(0,.80f,0),new(.06f,.08f,.06f));
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i*Mathf.Tau/6;
+                var panel = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+                var tangent = new Vector3(Mathf.Cos(a),0,-Mathf.Sin(a));
+                foreach (float t in new[] { -.24f, .24f })
+                    Ball(Gold,panel*.47f + Vector3.Up*.475f + tangent*t,new(.026f,.026f,.026f));
+            }
             Tassel(new(0,-.58f,0));
         }
 
@@ -605,6 +686,12 @@ public partial class Toy
                 Ball(i % 2 == 0 ? "ef7f9d" : "fcadbc", new(Mathf.Sin(a)*.38f,.12f,Mathf.Cos(a)*.38f),
                     new(.19f,.40f,.18f), pitch:31, yaw:Mathf.RadToDeg(a), taper:-.40f);
             }
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i*Mathf.Tau/8;
+                Ball("f7c6d9",new(Mathf.Sin(a)*.52f,.16f,Mathf.Cos(a)*.52f),new(.09f,.16f,.07f),pitch:31,yaw:Mathf.RadToDeg(a),taper:-.40f);
+                Ball("ffe49a",new(Mathf.Sin(a+.39f)*.20f,.30f,Mathf.Cos(a+.39f)*.20f),new(.035f,.05f,.035f));
+            }
             Ball(LightGold, new(0,.26f,0), new(.25f,.29f,.25f));
         }
 
@@ -615,6 +702,8 @@ public partial class Toy
             Ball("ff8f20", p, new(r,r*.85f,r));
             Ball("4a9c57", p + new Vector3(r*.22f,r*.85f,0), new(r*.38f,r*.08f,r*.18f), roll:22);
             Ball("377746", p + Vector3.Up*r*.88f, new(r*.07f,r*.14f,r*.07f));
+            Ball("2c8a4e",p+new Vector3(.16f,.80f,.10f)*r,new Vector3(.17f,.075f,.36f)*r,yaw:-52);
+            Ball("8a6a30", p - Vector3.Up*r*.86f, new(r*.09f,r*.04f,r*.09f));
         }
 
         void CandyBox()
@@ -631,6 +720,13 @@ public partial class Toy
                     new(.018f,.079f,.266f),.015f,i*45+22.5f);
             }
             Ball(Gold,new(0,.235f,0),new(.218f,.116f,.218f));
+            Block(Gold,new(0,-.02f,.80f),new(.09f,.11f,.03f),.026f);
+            Block(Lacquer,new(0,-.02f,.825f),new(.05f,.07f,.012f),.012f);
+            for (int i = 0; i < 12; i++)
+            {
+                float a = i*Mathf.Tau/12 + .26f;
+                Ball(LightGold,new(Mathf.Cos(a)*.79f,.16f,Mathf.Sin(a)*.79f),new(.022f,.02f,.022f));
+            }
         }
 
         void RiceCake()
@@ -643,6 +739,10 @@ public partial class Toy
                 Ball(Red, new(i*.31f,.25f,.03f), new(.118f,.074f,.16f), yaw:i*28);
                 Ball("fff7d9", new(i*.31f,.215f,.32f), new(.077f,.047f,.06f));
             }
+            foreach (float t in new[] { -.22f, .12f, .34f })
+                Block("ffe9a8",new(t,.262f,.05f - t*.3f),new(.045f,.010f,.035f),.005f,t*160);
+            for (int i = 0; i < 6; i++)
+                Ball("c98f4a",new(Mathf.Cos(i*2.4f)*.3f,.26f,Mathf.Sin(i*2.4f)*.22f),new(.016f,.01f,.016f));
         }
 
         void Dumplings()
@@ -660,6 +760,9 @@ public partial class Toy
                         new(.057f,.134f,.062f),roll:22,pitch:t*44);
                 }
             }
+            foreach (float t in new[] { -.06f, .06f })
+                Stem("8a5a3a",new(-.85f,-.10f,t-.20f),new(.85f,-.06f,t+.02f),.028f);
+            Turn("3f6f8f",new(0,-.08f,.52f),(0,0),(.16f,0),(.19f,.05f),(.17f,.10f),(0,.10f));
         }
 
         void CandySkewer()
@@ -672,6 +775,8 @@ public partial class Toy
                 Ball(i%2 == 0 ? "d6203b" : Vermilion, new(0,0,i*.38f-.50f), new(.245f,.25f,.224f));
                 Ball("ffb68c", new(-.10f,.182f,i*.38f-.47f), new(.068f,.05f,.059f));
             }
+            for (int i = 0; i < 4; i++)
+                Ball("e8506b", new(.06f,.10f,i*.38f-.44f), new(.07f,.06f,.07f));
         }
 
         void Knot()
@@ -690,6 +795,12 @@ public partial class Toy
                 Ball("38ae93", knot,new(.113f,.11f,.115f));
                 Ball(Red,new(s*.175f,0,1.08f),new(.11f,.103f,.243f),yaw:s*12);
             }
+            foreach (int s in new[] { -1, 1 })
+            {
+                Stem("d78427",new(s*.03f,-.10f,-.55f),new(s*.05f,-.42f,-.60f),.02f);
+                Stem(Gold,new(s*.05f,-.10f,-.55f),new(s*.06f,-.40f,-.60f),.016f);
+            }
+            Hoop(Lacquer,new(0,-.44f,-.60f),.05f,.018f);
         }
 
         void LuckMark(Vector3 p, float s)
@@ -714,6 +825,10 @@ public partial class Toy
             Block(Red, new(0,.12f,0), new(.53f,.10f,.53f), .082f, 45);
             LuckMark(new(0,.23f,0), 1.17f);
             Ball(Lacquer, new(0,0,.62f), new(.12f,.09f,.27f));
+            Stem("b8342a",new(0,0,.62f),new(0,.10f,.95f),.03f);
+            Hoop(Gold,new(0,.16f,1.02f),.09f,.022f,90);
+            foreach (int s in new[] { -1, 1 })
+                Ball(Gold,new(s*.78f,0,0),new(.04f,.035f,.04f));
         }
 
         void FoldingFan()
@@ -737,8 +852,8 @@ public partial class Toy
                         vertices.Add(pivot + right*radius + Vector3.Up*(-ridge+face*.015f));
                         normals.Add(normal*face);
                         normals.Add(normal*face);
-                        colors.Add(tint);
-                        colors.Add(tint);
+                        colors.Add(Shade(tint, normal*face));
+                        colors.Add(Shade(tint, normal*face));
                     }
                     for (int row = 0; row < 3; row++)
                         Quad(first+(face < 0 ? row*2 : 6-row*2),face < 0 ? 2 : -2);
@@ -746,6 +861,13 @@ public partial class Toy
                 if (fold%2 == 0) Stem("8f4826",pivot,pivot+left*1.31f+Vector3.Up*.055f,.021f);
             }
             Ball(Gold,pivot,new(.095f,.088f,.095f));
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (i-2)*.30f;
+                var left = Vector3.Back.Rotated(Vector3.Up,a);
+                Ball("e88aa0",pivot + left*(.95f + i%2*.18f) + Vector3.Up*(i%2 == 0 ? .062f : -.062f),
+                    new(.055f,.012f,.055f));
+            }
         }
 
         void PeachBlossom()
@@ -765,6 +887,9 @@ public partial class Toy
                 }
                 Ball(Gold, p+new Vector3(0,0,.16f), new(.095f,.092f,.073f));
             }
+            Ball("f7bcc9",new(.30f,.40f,.02f),new(.05f,.07f,.05f),roll:-16);
+            Ball("f7bcc9",new(-.34f,.36f,.04f),new(.045f,.065f,.045f),roll:20);
+            Hoop("8f4826",new(0,-.50f,0),.365f,.02f);
         }
 
         void Couplets()
@@ -776,7 +901,8 @@ public partial class Toy
                 Stem(Gold,center-axis*.95f,center+axis*.95f,.127f);
                 Stem(i == -1 ? Red : Lacquer,center-axis*.81f,center+axis*.81f,.197f);
                 Ball(Gold, new(i*.22f,.12f,0), new(.20f,.14f,.18f));
-
+                foreach (float t in new[] { -.62f, .62f })
+                    Block("7e1420",new(i*.22f,.20f,t),new(.09f,.012f,.09f),.008f,45);
             }
         }
 
@@ -789,6 +915,11 @@ public partial class Toy
             Ball(Biscuit, new(0,-.43f,0), new(.57f,.12f,.57f));
             Rim(Gold, new(0,.31f,0), .59f,.59f,.078f,14);
             Rim(Gold, new(0,-.31f,0), .57f,.57f,.065f,14);
+            foreach (int s in new[] { -1, 1 })
+            {
+                Stem("8a5a3a",new(s*.62f,.30f,-.30f),new(-s*.10f,.62f,.18f),.032f);
+                Ball("d8b088",new(-s*.10f,.62f,.18f),new(.055f,.05f,.055f));
+            }
         }
 
         void Gong()
@@ -801,6 +932,13 @@ public partial class Toy
             Ball("e08d36", new(0,.22f,0), new(.29f,.12f,.28f));
             Ball(Red, new(.52f,.30f,-.30f), new(.075f,.06f,.46f), yaw:24);
             Ball(Lacquer, new(.67f,.31f,.054f), new(.13f,.10f,.12f));
+            Stem("8a5a3a",new(-.45f,.10f,.55f),new(-.75f,.42f,.85f),.030f);
+            Ball("d8b088",new(-.75f,.42f,.85f),new(.085f,.08f,.085f));
+            foreach (int s in new[] { -1, 1 })
+            {
+                Stem("c22a35",new(s*.30f,-.02f,-.62f),new(s*.34f,-.30f,-.72f),.018f);
+                Ball(LightGold,new(s*.34f,-.34f,-.72f),new(.035f,.04f,.035f));
+            }
         }
 
         void Rattle()
@@ -815,6 +953,13 @@ public partial class Toy
                 Ball(Biscuit, new(s*.43f,0,.20f), new(.20f,.037f,.038f), yaw:s*12);
                 Ball(Blue, new(s*.57f,.01f,.18f), new(.10f,.10f,.105f));
             }
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i*Mathf.Tau/6;
+                Ball(Lacquer,new(Mathf.Cos(a)*.20f,.155f,.26f + Mathf.Sin(a)*.20f),new(.03f,.022f,.03f));
+            }
+            Hoop("2f8577",new(0,0,-.62f),.10f,.02f,90);
+            Hoop("2f8577",new(0,0,-.78f),.10f,.02f,90);
         }
 
         void BambooFlute()
@@ -830,6 +975,9 @@ public partial class Toy
             foreach (float z in new[] { -.82f, .82f })
                 Ball(LightGold, new(0,0,z), new(.154f,.152f,.078f));
             Ball(Red, new(.16f,0,-.91f), new(.22f,.061f,.08f), yaw:-24);
+            foreach (float t in new[] { -1, 1 })
+                Stem("b8342a",new(t*.05f,-.05f,-1.30f),new(t*.08f,-.28f,-1.42f),.016f);
+            Ball(LightGold,new(0,-.30f,-1.42f),new(.045f,.05f,.045f));
         }
 
         void Teapot()
@@ -853,7 +1001,9 @@ public partial class Toy
                 normals[i] = orientation*normals[i];
             }
             Hoop("1a655d",new(0,-.437f,0),.336f,.031f);
-
+            Ball("e88aa0",new(0,.12f,.53f),new(.09f,.07f,.02f));
+            Ball("2d9089",new(-.12f,.06f,.52f),new(.05f,.03f,.018f),yaw:24);
+            Ball("2d9089",new(.12f,.18f,.52f),new(.05f,.03f,.018f),yaw:-24);
         }
 
         void Gaiwan()
@@ -871,6 +1021,9 @@ public partial class Toy
             Hoop(Gold,new(0,.29f,0),.25f,.025f);
             Ball("bcdce8", new(0,.22f,0), new(.48f,.11f,.46f));
             Ball(Blue, new(0,.34f,0), new(.135f,.083f,.133f));
+            Ball("b8742a",new(0,.17f,0),new(.40f,.03f,.40f));
+            foreach (int s in new[] { -1, 1 })
+                Ball("2957a2",new(s*.45f,-.20f,-.45f),new(.035f,.02f,.035f));
         }
 
         void FruitBasket()
@@ -880,6 +1033,8 @@ public partial class Toy
                 Hoop(i%2 == 0 ? "e69945" : Biscuit,new(0,-.36f+i*.125f,0),.48f+i*.056f,.06f);
             Hoop(Biscuit,new(0,.08f,0),.606f,.068f,90);
             for (int i = -1; i <= 1; i++) OrangeAt(new(i*.31f,.17f,i*.15f), .257f);
+            Ball("a01828",new(0,.08f,0),new(.54f,.05f,.54f));
+            OrangeAt(new(0,.38f,.02f), .24f);
         }
 
         void TeaTin()
@@ -890,6 +1045,9 @@ public partial class Toy
             Hoop(Gold,new(0,-.54f,0),.47f,.023f);
             Block("f3e3aa", new(0,.05f,.443f), new(.25f,.31f,.055f), .051f);
             Ball(Jade, new(0,.09f,.496f), new(.09f,.17f,.022f), roll:-27);
+            Block(Gold,new(0,.05f,.43f),new(.28f,.34f,.055f),.04f);
+            foreach (int s in new[] { -1, 1 })
+                Ball(LightGold,new(s*.22f,.615f,0),new(.03f,.02f,.03f));
         }
     }
 }

@@ -94,6 +94,14 @@ public partial class Toy : RigidBody3D
     {
         readonly bool compact = RenderingServer.GetCurrentRenderingMethod() == "mobile";
         const string Ink = "2b2033", Cream = "fff2d7", Coral = "ff7877", Orange = "ff8124", Dark = "43364b";
+        // Form shading stands in for ambient occlusion: downward and turned-in
+        // faces sink toward ambient so stacked primitives read as solid volumes.
+        internal Color Shade(Color tint, Vector3 normal)
+        {
+            float up = Mathf.Max(normal.Y, 0f);
+            float down = Mathf.Max(-normal.Y, 0f);
+            return tint * (.94f + .14f * up - .22f * down);
+        }
         readonly List<Vector3> vertices = new();
         readonly List<Vector3> normals = new();
         readonly List<Color> colors = new();
@@ -406,7 +414,7 @@ public partial class Toy : RigidBody3D
                     var normal = (p - q).Normalized();
                     vertices.Add(center + basis * (q + normal * bevel));
                     normals.Add(basis * normal);
-                    colors.Add(tint);
+                    colors.Add(Shade(tint, basis * normal));
                     if (x > 0 && y > 0) Quad(start + 6 * (y - 1) + x - 1, 6);
                 }
             }
@@ -438,7 +446,7 @@ public partial class Toy : RigidBody3D
                     var normal = new Vector3(x / width, y - taper * ring * ring / width, z / width);
                     vertices.Add(center + basis * (radii * pos));
                     normals.Add(basis * (normal / radii).Normalized());
-                    colors.Add(tint);
+                    colors.Add(Shade(tint, basis * (normal / radii).Normalized()));
                     if (j == 0) continue;
                     int left = start + (j - 1) * sides + i;
                     int right = start + (j - 1) * sides + (i + 1) % sides;

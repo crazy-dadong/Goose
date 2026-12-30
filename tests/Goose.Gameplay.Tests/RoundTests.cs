@@ -28,8 +28,69 @@ public class RoundTests
         var game = new Round(Level.All[0]);
         foreach (int i in new[] { 1, 2, 3, 1, 2, 4 }) game.Pick(i);
         AssertThat(game.Pick(1)).IsTrue();
+        game.ResolvePendingMatch();
         AssertThat(string.Join(",", game.Slots)).IsEqual("2,3,2,4");
         AssertThat(game.State == Outcome.Playing).IsTrue();
+    }
+
+    [TestCase]
+    public void RapidPicksBeyondATripleStillResolve()
+    {
+        // Reported bug: five picks of one kind while the third is still armed
+        // must resolve the triple and keep the extras, not strand the tray.
+        var game = new Round(Level.All[3]);
+        game.Pick(5); game.Pick(5);
+        AssertThat(game.Pick(5)).IsTrue();
+        game.Pick(5); game.Pick(5);
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(1);
+        AssertThat(game.Slots.Count).IsEqual(2);
+        AssertThat(game.Pick(5)).IsTrue();
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(2);
+        AssertThat(game.Slots.Count).IsEqual(0);
+    }
+
+    [TestCase]
+    public void SixPicksResolveAsTwoTriples()
+    {
+        // Picking a whole set's worth during the hold window must resolve as
+        // two triples: the extras re-arm instead of stranding in the tray.
+        var game = new Round(Level.All[3]);
+        foreach (int i in new[] { 2, 2, 2, 2, 2, 2 }) game.Pick(i);
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(1);
+        AssertThat(game.Slots.Count).IsEqual(3);
+        AssertThat(game.HasPendingMatch).IsTrue();
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(2);
+        AssertThat(game.Slots.Count).IsEqual(0);
+    }
+
+    [TestCase]
+    public void TwoArmedTriplesResolveIndependently()
+    {
+        var game = new Round(Level.All[3]);
+        foreach (int i in new[] { 1, 1, 1, 2, 2, 2 }) game.Pick(i);
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(2);
+        AssertThat(game.Slots.Count).IsEqual(0);
+    }
+
+    [TestCase]
+    public void UndoOfAnArmedTripleDoesNotStrandSlots()
+    {
+        var game = new Round(Level.All[3]);
+        game.Pick(7); game.Pick(7); game.Pick(7);
+        AssertThat(game.ReturnItems(true).Length).IsEqual(1);
+        AssertThat(game.ResolvePendingMatch()).IsFalse();
+        AssertThat(game.Matched).IsEqual(0);
+        AssertThat(game.Slots.Count).IsEqual(2);
+        AssertThat(game.Pick(7)).IsTrue();
+        AssertThat(game.ResolvePendingMatch()).IsTrue();
+        AssertThat(game.Matched).IsEqual(1);
+        AssertThat(game.Slots.Count).IsEqual(0);
     }
 
     [TestCase]
@@ -75,7 +136,7 @@ public class RoundTests
         foreach (var level in Level.All.Where(level => !level.Endless))
         {
             var game = new Round(level);
-            foreach (int i in level.Deal(new Random(42)).Order()) game.Pick(i);
+            foreach (int i in level.Deal(new Random(42)).Order()) { game.Pick(i); game.ResolvePendingMatch(); }
             game.Tick(999);
             AssertThat(game.State == Outcome.Won).IsTrue();
             AssertThat(game.Slots.Count).IsEqual(0);

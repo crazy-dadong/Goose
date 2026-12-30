@@ -20,7 +20,11 @@ public partial class Hud : Node2D
     Screen drawnMode;
     (Screen mode, int stage, int time, int cd, int slots, int matched, bool muted) last;
     float flight, burst, clock;
-    Vector2 from, to;
+    double praiseT;
+    string praise = "", praiseColor = "ffce52";
+    int flySlot = -1, landedSlot = -1;
+    float slotPop;
+    Vector2 from;
     int kind;
     Rect2 viewport = new(0, 0, 720, 1280);
     Vector2 top, bottom, modal, origin;
@@ -57,13 +61,24 @@ public partial class Hud : Node2D
         QueueRedraw();
     }
     public void Burst() => burst = .56f;
+    public bool Flying => flight > 0;
+    public void Praise(string word, string color)
+    {
+        praise = word;
+        praiseColor = color;
+        praiseT = .95;
+        QueueRedraw();
+    }
     public void Fly(int id, Vector2 start, int slot)
     {
         kind = id;
         from = start;
-        to = new(84 + 92 * slot, 975);
-        flight = .14f;
+        flight = .34f;
+        flySlot = slot;
     }
+    public int FlyKind => kind;
+    // A tray clear can shift the flying pick's landing slot; re-aim mid-air.
+    public void RetargetFlight(int slot) => flySlot = Mathf.Max(0, slot);
     public override void _Process(double delta)
     {
         clock += (float)delta;
@@ -71,10 +86,13 @@ public partial class Hud : Node2D
         var current = (Table.Mode, Table.Stage, (int)Math.Ceiling(game.Time), (int)Math.Ceiling(Table.Cooldown),
             game.Slots.Count, game.Matched, Table.Muted);
         // A stationary HUD reuses its canvas draw commands between timer ticks.
-        if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0) QueueRedraw();
+        if (current != last || Table.Mode == Screen.Menu || flight > 0 || burst > 0 || praiseT > 0 || slotPop > 0) QueueRedraw();
         last = current;
         flight -= (float)delta;
+        if (flight <= 0 && flySlot >= 0) { landedSlot = flySlot; flySlot = -1; slotPop = .22f; }
+        slotPop = Mathf.Max(0, slotPop - (float)delta);
         burst -= (float)delta;
+        praiseT = Math.Max(0, praiseT - delta);
     }
     public bool Click(Vector2 p)
     {
@@ -250,6 +268,19 @@ public partial class Hud : Node2D
             Line(606, y + 42, 615, y + 34, 4);
         }
     }
+    void LoadingOverlay()
+    {
+        DrawRect(viewport, new Color("0b334baa"));
+        Anchor(modal);
+        Panel(96, 470, 528, 340, Cream, 42);
+        Label("新春开箱", 360, 552, 46);
+        Label("正在准备场景，请稍候…", 360, 616, 26);
+        float a = (float)(clock * 5.5);
+        DrawArc(new Vector2(360, 700), 42, a, a + Mathf.Pi * 1.55f, 32, new Color(Gold), 11, true);
+        for (int i = 0; i < 3; i++)
+            DrawCircle(new Vector2(316 + i * 44, 768), 8,
+                new Color(Mint) { A = .35f + .65f * Mathf.Abs(Mathf.Sin(clock * 4 - i * .8f)) }, true, -1, true);
+    }
     void Status(int seconds)
     {
         var g = Table.Game;
@@ -334,7 +365,9 @@ public partial class Hud : Node2D
             Box(x - 42, 929, 84, 95, 24, Snow);
             Box(x - 42, 928, 84, 92, 24, i == 6 ? "efb77c" : Table.NewYear ? "d79547" : "9bc5bf");
             Box(x - 42, 934, 84, 86, 24, i == 6 ? "ffe3b5" : Table.NewYear ? "fff1d5" : "d7ece5");
-            if (i < g.Slots.Count) ItemFace(g.Slots[i], x, 978, 35);
+            if (i < g.Slots.Count && !(flight > 0 && i == flySlot))
+                ItemFace(g.Slots[i], x, 978,
+                    slotPop > 0 && i == landedSlot ? 35 * (1 + .25f * Mathf.Sin(slotPop / .22f * Mathf.Pi)) : 35);
             else Dot(x, 977, 5, i == 6 ? "e3a05e" : Table.NewYear ? "eac18a" : "a4cbc3");
         }
         ReadOnlySpan<int> counts = [g.Undos, (int)Math.Ceiling(Table.Cooldown), g.Returns, g.Shuffles];
@@ -364,6 +397,7 @@ public partial class Hud : Node2D
         drawnMode = Table.Mode;
         buttons.Clear();
         Anchor(top);
+        if (Table.Mode == Screen.Loading) { LoadingOverlay(); return; }
         if (Table.Mode == Screen.Menu) { Menu(); return; }
         var g = Table.Game;
         int seconds = (int)Math.Ceiling(g.Time);
@@ -372,9 +406,11 @@ public partial class Hud : Node2D
         Tray();
         if (flight > 0)
         {
-            float t = 1 - flight / .14f;
-            var p = ((from - bottom) / fit).Lerp(to, t) - Vector2.Down * 65 * Mathf.Sin(t * Mathf.Pi);
-            ItemFace(kind, p.X, p.Y, 42 - 6 * t);
+            float t = 1 - flight / .34f;
+            float e = t * t * (3 - 2 * t);
+            var p = ((from - bottom) / fit).Lerp(new Vector2(84 + 92 * flySlot, 975), e)
+                - Vector2.Down * 110 * Mathf.Sin(t * Mathf.Pi);
+            ItemFace(kind, p.X, p.Y, 52 - 17 * e);
         }
         if (burst > 0)
         {
@@ -385,6 +421,19 @@ public partial class Hud : Node2D
                 Dot(360 + v.X, 948 + v.Y, 9 * (1 - t), i % 2 == 0 ? Gold : Mint);
             }
             Label("消除 +1", 360, 915 - 70 * t, 34, Ink, 9);
+        }
+        if (praiseT > 0)
+        {
+            float t = (float)(1 - praiseT / .95);
+            float alpha = 1 - Mathf.SmoothStep(.55f, 1f, t);
+            float size = 46 * (1 + .35f * Mathf.Sin(Mathf.Min(t * 2.2f, 1f) * Mathf.Pi));
+            int px = Mathf.RoundToInt(size);
+            float w = font.GetStringSize(praise, HorizontalAlignment.Left, -1, px).X;
+            var pos = new Vector2(360 - w / 2, 866 - 74 * t).Round();
+            DrawStringOutline(font, pos, praise, HorizontalAlignment.Left, -1,
+                px, 9, new Color(Cream) { A = alpha });
+            DrawString(font, pos, praise, HorizontalAlignment.Left, -1,
+                px, new Color(praiseColor) { A = alpha });
         }
         if (Table.Mode == Screen.Play) return;
         buttons.Clear();

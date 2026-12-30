@@ -73,6 +73,11 @@ public partial class Table
             Expect(rising.Count == 0 && dropping.Count == 0 && toys.All(t => t.RiseTime == 0 && t.Visible && !t.Freeze),
                 $"whole wave surfaced (stage {Stage+1}, {Mode}, {wait:F2}s budget, {rising.Count} left)");
         }
+        async Task WaitForPlay()
+        {
+            for (int i = 0; i < 900 && Mode == Screen.Loading; i++) await Frames(5);
+            Expect(Mode != Screen.Loading, "level finished loading");
+        }
         // Collect raw timings outside of the auto-player. Fixed-timestep
         // desktop samples are useful for comparisons, not a phone FPS estimate.
         async Task ProfilePile()
@@ -193,6 +198,9 @@ public partial class Table
             if (OS.GetCmdlineUserArgs().Contains("--new-year-preview"))
             {
                 Click(hud.BottomPoint(new(360,1106)));
+                await Frames(2);
+                Snapshot("new-year-loading");
+                await WaitForPlay();
                 await Frames(24);
                 Snapshot("new-year-pour");
                 await Frames(176);
@@ -241,16 +249,70 @@ public partial class Table
                     for (int i = 0; i < parts.Length; i++) moved[i] |= !parts[i].Basis.IsEqualApprox(initial[i]);
                 }
                 Expect(moved.All(m => m), "all four New Year species animate");
-                var pick = toys.Select(Target).First(p => p.HasValue)!.Value;
-                Click(pick);
-                await Frames(16);
+                // A click can miss a tumbling toy; retry until the slot fills.
+                for (int i = 0; i < 3 && Game.Slots.Count == 0; i++)
+                {
+                    var pick = toys.Select(Target).First(p => p.HasValue)!.Value;
+                    Click(pick);
+                    await Frames(16);
+                }
                 Expect(Game.Slots.Count == 1, "New Year reward can be picked");
                 Snapshot("new-year-pick");
+                hud.Praise("Unbelievable!", "cf4b30");
+                await Frames(12);
+                Snapshot("new-year-praise");
+                // Regression: rapid same-kind picks must still resolve. The
+                // armed triple used to be cancelled by the next pick landing
+                // inside its fly-in hold window.
+                var rapid = toys.GroupBy(t => t.Kind)
+                    .Where(g => !Game.Slots.Contains(g.Key))
+                    .Select(g => (kind: g.Key, spots: g.Select(Target).Count(p => p.HasValue)))
+                    .OrderByDescending(x => x.spots).First();
+                int picks = Mathf.Min(4, rapid.spots);
+                GD.Print($"Rapid same-kind regression: kind {rapid.kind}, {rapid.spots} pickable, {picks} picks");
+                if (picks >= 3)
+                {
+                    int matched = Game.Matched;
+                    for (int i = 0; i < picks; i++)
+                        for (int tries = 0; tries < 4; tries++)
+                        {
+                            int held = Game.Slots.Count(k => k == rapid.kind);
+                            var spot = toys.Where(t => t.Kind == rapid.kind)
+                                .Select(Target).FirstOrDefault(p => p.HasValue);
+                            if (spot == null) break;
+                            Click(spot.Value);
+                            await Frames(10);
+                            if (Game.Slots.Count(k => k == rapid.kind) > held) break;
+                        }
+                    if (picks == 3)
+                    {
+                        // A different-kind pick landing inside the hold window
+                        // must not cancel the armed resolve either.
+                        var other = toys.Where(t => t.Kind != rapid.kind && !Game.Slots.Contains(t.Kind))
+                            .Select(Target).FirstOrDefault(p => p.HasValue);
+                        if (other.HasValue) { Click(other.Value); await Frames(10); }
+                    }
+                    await Frames(60);
+                    Expect(Game.Matched == matched + 1, "rapid same-kind picks resolve the triple");
+                    Expect(Game.Slots.Count(k => k == rapid.kind) == picks - 3,
+                        "only the completed triple leaves the tray");
+                }
+                // Mid-game restock: drop to the refill threshold over a covered
+                // pile and screenshot the emergence to confirm the birth stays hidden.
+                refillPending = true;
+                await Frames(50);
+                Snapshot("new-year-restock-full");
+                foreach (var t in toys.Take(24).ToArray()) { toys.Remove(t); t.QueueFree(); }
+                await Settle(240);
+                refillPending = toys.Count <= supply.RefillAt;
+                await Frames(60);
+                Snapshot("new-year-restock");
                 GD.Print("NEW YEAR PREVIEW PASSED");
                 GetTree().Quit();
                 return;
             }
             Click(hud.BottomPoint(new(360,1032)));
+            await WaitForPlay();
             await Frames(3);
             GD.Print($"Initial peak {toys.Max(t => t.Position.Y):F2}, {rising.Count} surfacing by {toys.Max(t => t.RiseTime):F2}s");
             await Frames(17);
@@ -393,11 +455,16 @@ public partial class Table
                     {
                         int added = reserve - Underwater;
                         Expect(added == Math.Min(reserve, LevelInfo.RefillSize), "batch size");
-                        Expect(rising.Count >= added && rising.TakeLast(added).All(l => NewYear ?
+                        // Refill lifts must emerge centrally. Returns and older
+                        // lifts may still be rising (or the batch may already
+                        // have surfaced during a tool wait), so check the
+                        // position invariant instead of the queue tail.
+                        Expect(rising.Where(l => l.Central).All(l => NewYear ?
                             Mathf.Abs(l.Point.X) <= NewYearRoom.HalfWidth * Mathf.Sqrt(.2f) + .001f &&
                             Mathf.Abs(l.Point.Y) <= NewYearRoom.HalfDepth * Mathf.Sqrt(.2f) + .001f :
-                            l.Point.LengthSquared() <= Bath.Radius * Bath.Radius * .2f + .001f), "central refill");
-                        GD.Print($"Central refill: {added} pieces, last lift in {rising.Max(l => l.Toy.RiseTime):F2}s");
+                            l.Point.LengthSquared() <= Bath.Radius * Bath.Radius * .2f + .001f),
+                            "central refill");
+                        GD.Print($"Central refill: {added} pieces, last lift in {(rising.Count > 0 ? rising.Max(l => l.Toy.RiseTime) : 0f):F2}s");
                         reserve = Underwater;
                         if (stage == 2) Snapshot("surfacing");
                         if (NewYear) Snapshot("new-year-restock");
@@ -446,6 +513,7 @@ public partial class Table
                 GD.Print($"Level {stage + 1} cleared: {total - supply.Limit} replenished pieces, cap {supply.Limit}, {picks} picks, {itemUses} tool attempts");
                 if (stage == 0) Snapshot("win");
                 Click(hud.ModalPoint(new(360,660)));
+                await WaitForPlay();
             }
             await Frames(5);
             Expect(Stage == 4 && LevelInfo.Endless && toys.Count == supply.Limit, "enter endless after stage 4");
@@ -462,8 +530,14 @@ public partial class Table
                 await WaitForWave();
                 expectedCount -= 3;
                 if (expectedCount <= supply.RefillAt) expectedCount += LevelInfo.RefillSize;
+                // Resolves and refill draws land asynchronously; give them a
+                // beat so the model compares like with like.
+                for (int w = 0; w < 30 && toys.Count != expectedCount; w++) await Frames(6);
                 Expect(toys.Count == expectedCount &&
-                    toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds), "endless batch refill");
+                    toys.All(t => t.Kind >= 0 && t.Kind < LevelInfo.Kinds),
+                    $"endless batch refill (toys {toys.Count} expected {expectedCount}, " +
+                    $"slots [{string.Join(",", Game.Slots)}], matched {Game.Matched}, rising {rising.Count}, " +
+                    $"badKinds {toys.Count(t => t.Kind < 0 || t.Kind >= LevelInfo.Kinds)})");
             }
             Game.Tick(999);
             await Frames(5);
@@ -476,6 +550,7 @@ public partial class Table
             await Frames(5);
             Expect(Mode == Screen.Menu, "return to menu");
             Click(hud.BottomPoint(new(360,1170)));
+            await WaitForPlay();
             await Frames(5);
             Expect(Stage == 4 && Mode == Screen.Play && Game.Matched == 0, "endless menu entry and reset");
             GD.Print($"GOOSE SMOKE PASSED in {Engine.GetProcessFrames() - startFrame} frames");

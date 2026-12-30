@@ -63,6 +63,7 @@ public partial class Toy
         readonly List<(Sculptor Shape, MovingMesh Part)> pieces = new();
 
         int finish;
+        int turnSides;
 
         public FestivalMeshes MakeFestival(int kind)
         {
@@ -130,7 +131,10 @@ public partial class Toy
         // forms a real opening, shared by the rendered mesh and the pick rays.
         internal void Turn(string color, Vector3 center, params (float Radius, float Y)[] profile)
         {
-            int sides = compact ? 24 : 36;
+            int sides = turnSides != 0 ? turnSides : compact ? 24 : 36;
+            float mr = 0, my = 0;
+            foreach (var (pr, py) in profile) { mr = Mathf.Max(mr, pr); my = Mathf.Max(my, Mathf.Abs(py)); }
+            int id = RegisterSphere(center, Mathf.Sqrt(mr * mr + my * my));
             int start = vertices.Count;
             var tint = new Color(color);
             for (int j = 0; j < profile.Length; j++)
@@ -145,6 +149,7 @@ public partial class Toy
                     vertices.Add(center + radial*radius + Vector3.Up*y);
                     normals.Add((radial*(after.Y-before.Y) - Vector3.Up*(after.Radius-before.Radius)).Normalized());
                     colors.Add(Shade(tint, (radial*(after.Y-before.Y) - Vector3.Up*(after.Radius-before.Radius)).Normalized()));
+                    owners.Add(id);
                     if (i > 0 && j > 0) Quad(start + (j-1)*(sides+1) + i-1, sides+1);
                 }
             }
@@ -155,6 +160,7 @@ public partial class Toy
             var basis = new Basis(Vector3.Right, Mathf.DegToRad(pitch));
             int start = vertices.Count;
             int segments = compact ? 24 : 40;
+            int id = RegisterSphere(center, radius + tube);
             var tint = new Color(color);
             for (int j = 0; j <= 10; j++)
             for (int i = 0; i <= segments; i++)
@@ -165,6 +171,7 @@ public partial class Toy
                 vertices.Add(center + basis*(radial*radius + normal*tube));
                 normals.Add(basis*normal);
                 colors.Add(Shade(tint, basis*normal));
+                owners.Add(id);
                 if (i > 0 && j > 0) Quad(start + (j-1)*(segments+1) + i-1, segments+1);
             }
         }
@@ -182,6 +189,8 @@ public partial class Toy
                 vertices[i] = a + rotation*vertices[i];
                 normals[i] = rotation*normals[i];
             }
+            var (sc, sr) = spheres[^1];
+            spheres[^1] = (a + rotation * sc, sr);
         }
 
         void Tassel(Vector3 p, string color = Gold)
@@ -299,6 +308,15 @@ public partial class Toy
         void Loft(string color, float exponent, params (float Z, float Y, float Width, float Height)[] sections)
         {
             int sides = compact ? 20 : 32;
+            float zmin = sections[0].Z, zmax = zmin, ymin = zmin, ymax = zmin, wm = 0;
+            foreach (var sec in sections)
+            {
+                zmin = Mathf.Min(zmin, sec.Z); zmax = Mathf.Max(zmax, sec.Z);
+                ymin = Mathf.Min(ymin, sec.Y - sec.Height); ymax = Mathf.Max(ymax, sec.Y + sec.Height);
+                wm = Mathf.Max(wm, sec.Width);
+            }
+            int id = RegisterSphere(new Vector3(0, (ymin + ymax) * .5f, (zmin + zmax) * .5f),
+                Mathf.Sqrt(wm * wm + Mathf.Pow((ymax - ymin) * .5f, 2) + Mathf.Pow((zmax - zmin) * .5f, 2)));
             int start = vertices.Count;
             var tint = new Color(color);
             float Curve(float x) => Mathf.Sign(x)*Mathf.Pow(Mathf.Abs(x), exponent);
@@ -316,6 +334,7 @@ public partial class Toy
                 vertices.Add(Point(row,side));
                 normals.Add(around.Cross(length).Normalized());
                 colors.Add(Shade(tint, around.Cross(length).Normalized()));
+                owners.Add(id);
                 if (row > 0 && side > 0) Quad(start+(row-1)*(sides+1)+side-1,sides+1);
             }
         }
@@ -453,6 +472,10 @@ public partial class Toy
             Block("ff6240",new(0,-.05f,.55f),new(.07f,.14f,.09f),.045f);
             Stem("ffd24a",new(0,.36f,-.30f),new(0,.60f,-.42f),.05f);
             Ball("ff6240",new(0,.64f,-.45f),new(.075f,.07f,.075f));
+            Ball("e8fbff", new(0,.44f,-.17f), new(.20f,.04f,.36f));
+            Ball(Gold,new(0,.30f,.90f),new(.03f,.05f,.03f));
+            foreach (float z in new[] { -.36f, -.28f, -.20f })
+                Ball("2f8577",new(.205f,-.15f,z),new(.02f,.05f,.025f));
         }
 
         void FoamSword()
@@ -556,6 +579,12 @@ public partial class Toy
                 float a = i*Mathf.Tau/16;
                 Ball(Gold,new(Mathf.Cos(a)*.855f,0,Mathf.Sin(a)*.855f),new(.028f,.05f,.028f),yaw:Mathf.RadToDeg(a));
             }
+            for (int i = 0; i < 4; i++)
+            {
+                var p = Vector3.Back.Rotated(Vector3.Up,i*Mathf.Pi/2 + Mathf.Pi/4)*.66f;
+                foreach (float y in new[] { -.11f, .11f })
+                    Ball(LightGold,p + Vector3.Up*y,new(.05f,.02f,.05f));
+            }
         }
 
         void RoundLantern()
@@ -589,14 +618,17 @@ public partial class Toy
                 float radius = .701f*Mathf.Sqrt(1-y*y/(.605f*.605f));
                 Hoop("991626",new(0,y,0),radius,.011f);
             }
-            Ball(Gold, new(0,.58f,0), new(.30f,.10f,.30f));
+            Ball(Gold, new(0,.60f,0), new(.27f,.13f,.27f));
+            Ball(LightGold, new(0,.68f,0), new(.15f,.09f,.15f));
+            Stem(Gold,new(0,.72f,0),new(0,.84f,0),.024f);
+            Hoop(Gold,new(0,.90f,0),.085f,.02f,90);
             foreach (int i in new[] { 0, 2 })
             {
                 float a = i*Mathf.Tau/4;
-                Ball(LightGold,new(Mathf.Cos(a)*.22f,.655f,Mathf.Sin(a)*.22f),new(.032f,.03f,.032f));
                 Ball(LightGold,new(Mathf.Cos(a)*.16f,-.655f,Mathf.Sin(a)*.16f),new(.028f,.026f,.028f));
             }
             Ball("0a7466",new(0,-.712f,0),new(.079f,.085f,.079f));
+            Hoop(Gold,new(0,-.645f,0),.155f,.028f);
             Tassel(new(0,-.985f,0),"da3521");
         }
 
@@ -645,30 +677,28 @@ public partial class Toy
 
         void PalaceLantern()
         {
+            // Closed hexagonal prism: silk panels edge to edge between corner
+            // posts and rails, with a hexagonal eave roof over the top.
             for (int i = 0; i < 6; i++)
             {
-                float a = i * Mathf.Tau / 6;
+                float a = i * Mathf.Tau / 6 + Mathf.Pi / 6;
                 var panel = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
                 float degrees = Mathf.RadToDeg(a);
-                Block("ffc975", panel*.43f, new(.27f,.365f,.07f), .05f, degrees);
-                Block(Lacquer, panel*.43f + Vector3.Up*.36f, new(.29f,.064f,.075f), .055f, degrees);
-                Block(Red, panel*.45f + Vector3.Up*.44f, new(.32f,.064f,.15f), .061f, degrees);
-                Block(Gold, panel*.34f + Vector3.Up*.53f, new(.25f,.061f,.13f), .055f, degrees);
-                var post = panel.Rotated(Vector3.Up, Mathf.Pi / 6) * .50f;
-                Block(Lacquer, post, new(.07f,.42f,.07f), .055f);
+                Block("ffcf7e", panel*.45f, new(.26f,.30f,.045f), .03f, degrees);
+                Block(Lacquer, panel*.47f + Vector3.Up*.335f, new(.28f,.05f,.07f), .04f, degrees);
+                Block(Lacquer, panel*.47f - Vector3.Up*.335f, new(.28f,.05f,.07f), .04f, degrees);
+                var vertex = new Vector3(Mathf.Sin(a - Mathf.Pi/6), 0, Mathf.Cos(a - Mathf.Pi/6)) * .52f;
+                Block("6d1626", vertex, new(.05f,.36f,.05f), .04f);
             }
-            Ball(Red, new(0,.50f,0), new(.37f,.14f,.37f));
-            Stem(Gold,new(0,.60f,0),new(0,.76f,0),.028f);
-            Ball(LightGold,new(0,.80f,0),new(.06f,.08f,.06f));
-            for (int i = 0; i < 6; i++)
-            {
-                float a = i*Mathf.Tau/6;
-                var panel = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
-                var tangent = new Vector3(Mathf.Cos(a),0,-Mathf.Sin(a));
-                foreach (float t in new[] { -.24f, .24f })
-                    Ball(Gold,panel*.47f + Vector3.Up*.475f + tangent*t,new(.026f,.026f,.026f));
-            }
-            Tassel(new(0,-.58f,0));
+            int saved = turnSides;
+            turnSides = 6;
+            Turn(Lacquer, new(0,.40f,0), (0,.30f),(.20f,.27f),(.40f,.12f),(.54f,.02f),(.47f,-.02f),(.22f,-.02f),(0,-.02f));
+            Turn(Lacquer, new(0,-.40f,0), (0,.07f),(.30f,.04f),(.46f,.0f),(.40f,-.04f),(0,-.06f));
+            turnSides = saved;
+            Ball(Gold, new(0,.71f,0), new(.07f,.055f,.07f));
+            Stem(Gold,new(0,.75f,0),new(0,.90f,0),.026f);
+            Ball(LightGold,new(0,.94f,0),new(.055f,.07f,.055f));
+            Tassel(new(0,-.50f,0));
         }
 
         void Lotus()
@@ -727,6 +757,9 @@ public partial class Toy
                 float a = i*Mathf.Tau/12 + .26f;
                 Ball(LightGold,new(Mathf.Cos(a)*.79f,.16f,Mathf.Sin(a)*.79f),new(.022f,.02f,.022f));
             }
+            foreach (int s in new[] { -1, 1 })
+                Hoop(Gold,new(s*.80f,-.02f,0),.10f,.022f,90);
+            Hoop(LightGold,new(0,.34f,0),.075f,.016f);
         }
 
         void RiceCake()
@@ -743,6 +776,10 @@ public partial class Toy
                 Block("ffe9a8",new(t,.262f,.05f - t*.3f),new(.045f,.010f,.035f),.005f,t*160);
             for (int i = 0; i < 6; i++)
                 Ball("c98f4a",new(Mathf.Cos(i*2.4f)*.3f,.26f,Mathf.Sin(i*2.4f)*.22f),new(.016f,.01f,.016f));
+            foreach (int s in new[] { -1, 1 })
+                Ball("5cae77",new(s*.60f,-.12f,s*.34f),new(.14f,.03f,.09f),yaw:s*35);
+            for (int i = -1; i <= 1; i++)
+                Ball("fff7d9", new(i*.31f - .04f,.30f,.0f), new(.02f,.014f,.02f));
         }
 
         void Dumplings()
@@ -760,6 +797,16 @@ public partial class Toy
                         new(.057f,.134f,.062f),roll:22,pitch:t*44);
                 }
             }
+            var extra = new Vector3(.10f,.10f,-.34f);
+            Ball("ffdfae",extra,new(.16f,.16f,.28f),yaw:38);
+            for (int j = -3; j <= 3; j++)
+            {
+                float t = j/3f;
+                Ball(Cream,extra+new Vector3(.08f*t*t,.13f-.08f*t*t,t*.26f).Rotated(Vector3.Up,Mathf.DegToRad(38)),
+                    new(.05f,.12f,.055f),roll:22,pitch:t*44,yaw:38);
+            }
+            Ball("7fb069",new(-.45f,.02f,.42f),new(.045f,.03f,.045f));
+            Ball("7fb069",new(-.38f,.03f,.50f),new(.035f,.025f,.035f));
             foreach (float t in new[] { -.06f, .06f })
                 Stem("8a5a3a",new(-.85f,-.10f,t-.20f),new(.85f,-.06f,t+.02f),.028f);
             Turn("3f6f8f",new(0,-.08f,.52f),(0,0),(.16f,0),(.19f,.05f),(.17f,.10f),(0,.10f));
@@ -829,11 +876,17 @@ public partial class Toy
             Hoop(Gold,new(0,.16f,1.02f),.09f,.022f,90);
             foreach (int s in new[] { -1, 1 })
                 Ball(Gold,new(s*.78f,0,0),new(.04f,.035f,.04f));
+            Ball(Gold,new(0,0,-.78f),new(.04f,.035f,.04f));
+            foreach (int sx in new[] { -1, 1 })
+            foreach (int sz in new[] { -1, 1 })
+                Ball(LightGold,new(sx*.42f,.14f,sz*.42f),new(.024f,.02f,.024f));
+            Tassel(new(0,-.02f,-.80f),"d78427");
         }
 
         void FoldingFan()
         {
             var pivot = new Vector3(0,0,-.58f);
+            int id = RegisterSphere(pivot + Vector3.Back*.9f, .8f);
             for (int fold = 0; fold < 24; fold++)
             {
                 float a = (fold-12)*.085f;
@@ -854,6 +907,8 @@ public partial class Toy
                         normals.Add(normal*face);
                         colors.Add(Shade(tint, normal*face));
                         colors.Add(Shade(tint, normal*face));
+                        owners.Add(id);
+                        owners.Add(id);
                     }
                     for (int row = 0; row < 3; row++)
                         Quad(first+(face < 0 ? row*2 : 6-row*2),face < 0 ? 2 : -2);
@@ -903,6 +958,8 @@ public partial class Toy
                 Ball(Gold, new(i*.22f,.12f,0), new(.20f,.14f,.18f));
                 foreach (float t in new[] { -.62f, .62f })
                     Block("7e1420",new(i*.22f,.20f,t),new(.09f,.012f,.09f),.008f,45);
+                foreach (float e in new[] { -.95f, .95f })
+                    Tassel(center + axis*e + Vector3.Down*.10f, "d78427");
             }
         }
 
@@ -960,6 +1017,8 @@ public partial class Toy
             }
             Hoop("2f8577",new(0,0,-.62f),.10f,.02f,90);
             Hoop("2f8577",new(0,0,-.78f),.10f,.02f,90);
+            Ball(Lacquer,new(0,.24f,.26f),new(.05f,.02f,.05f));
+            Ball("c22a35",new(0,0,-1.13f),new(.055f,.055f,.055f));
         }
 
         void BambooFlute()
@@ -1048,6 +1107,15 @@ public partial class Toy
             Block(Gold,new(0,.05f,.43f),new(.28f,.34f,.055f),.04f);
             foreach (int s in new[] { -1, 1 })
                 Ball(LightGold,new(s*.22f,.615f,0),new(.03f,.02f,.03f));
+            foreach (int sx in new[] { -1, 1 })
+            foreach (int sy in new[] { -1, 1 })
+                Ball(Gold,new(sx*.22f,.05f+sy*.28f,.46f),new(.02f,.02f,.02f));
+            Ball("2d9089", new(-.10f,.02f,.492f), new(.05f,.10f,.016f), roll:24);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i*Mathf.Tau/6;
+                Ball(LightGold,new(Mathf.Cos(a)*.30f,.625f,Mathf.Sin(a)*.30f),new(.02f,.014f,.02f));
+            }
         }
     }
 }

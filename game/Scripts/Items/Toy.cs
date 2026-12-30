@@ -106,6 +106,42 @@ public partial class Toy : RigidBody3D
         readonly List<Vector3> normals = new();
         readonly List<Color> colors = new();
         readonly List<int> triangles = new();
+        // Baked occlusion proxies: one bounding sphere per primitive plus the
+        // owning index per vertex, so cavity darkening skips self-occlusion.
+        readonly List<(Vector3 Center, float Radius)> spheres = new();
+        readonly List<int> owners = new();
+        bool aoApplied;
+
+        internal int RegisterSphere(Vector3 center, float radius)
+        {
+            spheres.Add((center, radius));
+            return spheres.Count - 1;
+        }
+
+        // Analytic sphere occlusion per vertex: contact darkening between
+        // stacked primitives without any screen-space effect (the mobile
+        // renderer has no SSAO, so AO has to live in the bake).
+        void ApplyCavityAO()
+        {
+            if (spheres.Count < 2) return;
+            for (int vi = 0; vi < vertices.Count; vi++)
+            {
+                Vector3 p = vertices[vi], n = normals[vi];
+                float occ = 0;
+                int own = owners[vi];
+                for (int si = 0; si < spheres.Count; si++)
+                {
+                    if (si == own) continue;
+                    Vector3 d = spheres[si].Center - p;
+                    float l2 = d.LengthSquared();
+                    if (l2 < 1e-6f) continue;
+                    float cos = n.Dot(d) / Mathf.Sqrt(l2);
+                    if (cos <= 0) continue;
+                    occ += spheres[si].Radius * spheres[si].Radius / l2 * cos;
+                }
+                colors[vi] *= Mathf.Clamp(1f - .5f * Mathf.Min(1f, occ), .55f, 1f);
+            }
+        }
 
         public ArrayMesh Make(int kind)
         {
@@ -125,6 +161,11 @@ public partial class Toy : RigidBody3D
 
         internal ArrayMesh BakeMesh(int? finish = null)
         {
+            if (!aoApplied)
+            {
+                aoApplied = true;
+                ApplyCavityAO();
+            }
             var mesh = new ArrayMesh();
             using var data = new Godot.Collections.Array();
             data.Resize((int)Mesh.ArrayType.Max);
@@ -213,6 +254,8 @@ public partial class Toy : RigidBody3D
             for (int sector = 0; sector < sectors; sector++)
             {
                 var tint = new Color(sector % 2 == 0 ? coat : Dark);
+                float am = Mathf.Tau / sectors * sector;
+                int id = RegisterSphere(new Vector3(Mathf.Sin(am), 0, Mathf.Cos(am)) * .85f, .45f);
                 int start = vertices.Count;
                 for (int j = 0; j <= rows; j++)
                 {
@@ -225,6 +268,7 @@ public partial class Toy : RigidBody3D
                         vertices.Add(radial * reach + Vector3.Up * (-.115f + .24f * Mathf.Sin(angle)));
                         normals.Add((radial * (Mathf.Cos(angle) / .28f) + Vector3.Up * (Mathf.Sin(angle) / .24f)).Normalized());
                         colors.Add(tint);
+                        owners.Add(id);
                         if (i > 0 && j > 0) Quad(start + (j - 1) * (sides + 1) + i - 1, sides + 1);
                     }
                 }
@@ -399,6 +443,7 @@ public partial class Toy : RigidBody3D
                 0 => -h, 1 => -h + .55f * r, 2 => -h + r,
                 3 => h - r, 4 => h - .55f * r, _ => h
             };
+            int id = RegisterSphere(center, half.Length() + bevel);
             for (int face = 0; face < 6; face++)
             {
                 int axis = face % 3, u = (axis + 1) % 3, v = (axis + 2) % 3;
@@ -415,6 +460,7 @@ public partial class Toy : RigidBody3D
                     vertices.Add(center + basis * (q + normal * bevel));
                     normals.Add(basis * normal);
                     colors.Add(Shade(tint, basis * normal));
+                    owners.Add(id);
                     if (x > 0 && y > 0) Quad(start + 6 * (y - 1) + x - 1, 6);
                 }
             }
@@ -432,6 +478,8 @@ public partial class Toy : RigidBody3D
             int sides = compact ? (size > .5f ? 20 : size > .18f ? 12 : 8) :
                 (size > .5f ? 28 : size > .18f ? 16 : 10);
             int rows = sides / 2 + 1;
+            int id = RegisterSphere(center, Mathf.Sqrt(
+                Mathf.Pow(Mathf.Max(radii.X, radii.Z) * (1 + Mathf.Abs(taper)), 2) + radii.Y * radii.Y));
             int start = vertices.Count;
             for (int j = 0; j <= rows; j++)
             {
@@ -447,6 +495,7 @@ public partial class Toy : RigidBody3D
                     vertices.Add(center + basis * (radii * pos));
                     normals.Add(basis * (normal / radii).Normalized());
                     colors.Add(Shade(tint, basis * (normal / radii).Normalized()));
+                    owners.Add(id);
                     if (j == 0) continue;
                     int left = start + (j - 1) * sides + i;
                     int right = start + (j - 1) * sides + (i + 1) % sides;

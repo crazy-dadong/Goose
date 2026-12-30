@@ -119,8 +119,9 @@ public partial class Table
             }
             placed.Add(site);
             // Spawn above the frame so toys enter the view falling and never
-            // pop into existence inside it.
-            var spawn = new Vector3(site.Pos.X, NewYear ? 17.5f : 18f, site.Pos.Z);
+            // pop into existence inside it. Impact speed stays under the wall
+            // thickness per physics step, so nothing tunnels out of the box.
+            var spawn = new Vector3(site.Pos.X, NewYear ? 13f : 14f, site.Pos.Z);
             toy.Freeze = true;
             toy.Visible = false;
             // Queued toys must not block the falling ones above the pile.
@@ -222,7 +223,7 @@ public partial class Table
             toy.CollisionMask = ToyLayer | SupportMask(toy);
             // A strong push keeps the fall short enough that the pile still
             // forms within about a second despite the off-screen spawn.
-            toy.LinearVelocity = Vector3.Down * 18f;
+            toy.LinearVelocity = Vector3.Down * 10f;
             toy.AngularVelocity = Vector3.Zero;
         }
         // Bound any depenetration pop so a pile can never launch toys off-world.

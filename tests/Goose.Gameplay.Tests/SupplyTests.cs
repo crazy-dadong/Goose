@@ -70,14 +70,22 @@ public class SupplyTests
         var all = new ToySupply(level with { SurfaceLimit = level.Sets * 3 }, new Random(17)).Opening();
         var supply = new ToySupply(level, new Random(17));
         AssertThat(supply.Opening().SequenceEqual(all.Take(supply.Limit))).IsTrue();
-        AssertThat(supply.Refill(49, 2).Any()).IsFalse();
-        var batch = supply.Refill(48, 2);
+        AssertThat(supply.Refill(73, 2).Any()).IsFalse();
+        var batch = supply.Refill(72, 2);
         AssertThat(batch.Length).IsEqual(6);
         AssertThat(batch.SequenceEqual(all.Skip(supply.Limit).Take(6))).IsTrue();
         AssertThat(supply.Remaining).IsEqual(all.Length - supply.Limit - 6);
-        int adjacent = all.Zip(all.Skip(1)).Count(p => p.First == p.Second);
-        var grouped = new ToySupply(level with { SurfaceLimit = all.Length, Dispersion = 0 }, new Random(17)).Opening();
-        AssertThat(adjacent * 3 < grouped.Zip(grouped.Skip(1)).Count(p => p.First == p.Second)).IsTrue();
+        int Clean(System.Collections.Generic.IEnumerable<int> seq)
+        {
+            int[] d = seq.ToArray();
+            int n = 0;
+            for (int i = 0; i + 2 < d.Length; i++)
+                if (d[i] == d[i + 1] && d[i] == d[i + 2]) n++;
+            return n;
+        }
+        // Progressive deal: the opening stays in clean triples while the tail mixes out.
+        int head = Clean(all.Take(supply.Limit)), tail = Clean(all.Skip(all.Length - supply.Limit));
+        AssertThat(head).IsGreater(tail + 10);
         AssertThat(all.Take(supply.Limit).GroupBy(k => k).Any(g => g.Count() % 3 != 0)).IsTrue();
     }
 
@@ -143,7 +151,9 @@ public class SupplyTests
         void Pick(int kind)
         {
             Check(surface.Remove(kind), "tried to pick a submerged toy");
-            if (round.Pick(kind)) Refill();
+            bool match = round.Pick(kind);
+            round.ResolvePendingMatch();
+            if (match) Refill();
         }
 
         surface.AddRange(supply.Opening());

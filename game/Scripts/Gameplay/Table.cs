@@ -10,7 +10,7 @@ namespace Goose.Gameplay;
 
 public partial class Table : Node3D
 {
-    public enum Screen { Menu, Play, Pause, Result }
+    public enum Screen { Menu, Play, Pause, Result, Loading }
     public Screen Mode { get; private set; }
     public int Stage { get; private set; }
     // Override individual level limits from the main scene's inspector.
@@ -59,6 +59,11 @@ public partial class Table : Node3D
         Sizes[kind] * (1.1f - (LevelInfo.Endless ? Level.NewYearIndex : Stage) * .05f) * 1.25f;
     float delay;
     int pending = -1;
+    int praiseStreak;
+    double praiseSince = -9;
+    bool matchArmed;
+    float matchHold;
+    Bgm? bgm;
     bool refillPending;
     public override void _Ready()
     {
@@ -66,6 +71,8 @@ public partial class Table : Node3D
         Cleared = settings.GetValue("game", "cleared", 0).AsInt32();
         Muted = settings.GetValue("game", "mute", false).AsBool();
         AddChild(sound);
+        bgm = Bgm.Start(this);
+        bgm.Muted = Muted;
         foreach (var voice in pickupVoices) AddChild(voice);
         SetupView();
         AddChild(bath);
@@ -105,6 +112,28 @@ public partial class Table : Node3D
 
     public void Start(int index, bool menu = false)
     {
+        if (index == Level.NewYearIndex && newYearRoom == null)
+        {
+            // First New Year entry bakes the room, 32 species and the icon
+            // atlas; keep the loading overlay up while that heavy work runs.
+            Mode = Screen.Loading;
+            hud.QueueRedraw();
+            LoadThenBegin(index, menu);
+            return;
+        }
+        BeginStart(index, menu);
+    }
+
+    async void LoadThenBegin(int index, bool menu)
+    {
+        // Two frames let the overlay paint before the bake hitches.
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        BeginStart(index, menu);
+    }
+
+    void BeginStart(int index, bool menu)
+    {
         if (Stage != index) hulls.Clear();
         Stage = index;
         LevelInfo = Level.All[index];
@@ -133,6 +162,7 @@ public partial class Table : Node3D
         delay = Cooldown = 0;
         refillPending = false;
         pending = -1;
+        matchArmed = false;
         Mode = menu ? Screen.Menu : Screen.Play;
         supply = new ToySupply(LevelInfo, random);
         ResetView();
@@ -173,6 +203,15 @@ public partial class Table : Node3D
             CollisionLayer = ToyLayer
         };
         toy.Setup(kind, NewYear ? kind + Toy.FestivalOffset : kind, SizeOf(kind), shapes, hulls);
+        if (NewYear)
+        {
+            // Per-unit tint jitter so the six copies of a species don't clone.
+            // Duplicate keeps every finish parameter; only tint differs.
+            var mat = (ShaderMaterial)toy.Visual.Mesh.SurfaceGetMaterial(0).Duplicate();
+            mat.SetShaderParameter("tint", new Color(1f + (random.NextSingle() - .5f) * .07f,
+                1f + (random.NextSingle() - .5f) * .07f, 1f + (random.NextSingle() - .5f) * .07f));
+            toy.Visual.SetSurfaceOverrideMaterial(0, mat);
+        }
         toy.CollisionMask = ToyLayer | SupportMask(toy);
         toy.Mass = Mathf.Pow(toy.Radius, 1.45f);
         return toy;
@@ -201,14 +240,27 @@ public partial class Table : Node3D
             delay -= (float)delta;
             if (delay <= 0 || (!LevelInfo.Endless && Game.Time <= delta))
             {
-                bool match = Game.Pick(pending);
+                // A pending triple is about to free its slots; flush it first
+                // so a nearly full tray never overflows on account of the hold.
+                if (Game.HasPendingMatch && Game.Slots.Count + 1 >= Round.Capacity)
+                    FlushArmedMatch();
+                // Arm the fly-in wait only when this pick completes a triple;
+                // a pick landing mid-hold must not cancel an armed resolve.
+                if (Game.Pick(pending)) { matchArmed = true; matchHold = .38f; }
                 pending = -1;
-                if (match)
-                {
-                    hud.Burst();
-                    Tone(820);
-                    refillPending = toys.Count <= supply.RefillAt;
-                }
+            }
+        }
+        if (matchArmed)
+        {
+            // Hold the triple in the tray so its fly-in visibly lands, then
+            // clear it with the burst and praise. The third pick's icon lands
+            // well within the hold, so the clear never waits on later flights;
+            // a still-flying pick gets retargeted below instead.
+            matchHold -= (float)delta;
+            if (matchHold <= 0)
+            {
+                if (FlushArmedMatch() && Game.HasPendingMatch) matchHold = .24f;
+                else matchArmed = false;
             }
         }
         // Keep only one batch waiting below the floor, even during rapid clears.
@@ -231,6 +283,25 @@ public partial class Table : Node3D
             Tone(1050);
         }
         else Tone(175);
+    }
+
+    /// <summary>Clears the next armed triple with its burst and praise.</summary>
+    bool FlushArmedMatch()
+    {
+        if (!Game.ResolvePendingMatch()) return false;
+        hud.Burst();
+        praiseStreak = Time.GetTicksMsec() / 1000.0 - praiseSince < 3.5 ? praiseStreak + 1 : 1;
+        praiseSince = Time.GetTicksMsec() / 1000.0;
+        var (word, color) = praiseStreak == 1 ? ("Good", "ffce52") :
+            praiseStreak == 2 ? ("Nice", "80e6cd") : ("Unbelievable!", "cf4b30");
+        hud.Praise(word, color);
+        Tone(820 + Mathf.Min(praiseStreak, 4) * 130);
+        // The clear shifts a still-flying pick left in the tray; re-aim it at
+        // the slot it will actually occupy.
+        if (hud.Flying && Game.Slots.Contains(hud.FlyKind))
+            hud.RetargetFlight(Game.Slots.Count - 1);
+        refillPending = toys.Count <= supply.RefillAt;
+        return true;
     }
 
     public override void _Input(InputEvent e)
@@ -280,6 +351,7 @@ public partial class Table : Node3D
             sound.Stop();
             foreach (var voice in pickupVoices) voice.Stop();
         }
+        if (bgm != null) bgm.Muted = Muted;
         Save();
         Tone(660);
     }
@@ -317,6 +389,8 @@ public partial class Table : Node3D
         }
         else
         {
+            // Returned members simply drop out of any armed triple; the
+            // resolve skips what no longer has three in the tray.
             var returned = Game.ReturnItems(id == 0);
             if (returned.Length == 0) return;
             Surface(returned);

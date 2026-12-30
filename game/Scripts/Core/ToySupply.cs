@@ -26,18 +26,23 @@ public sealed class ToySupply
     {
         var sets = new int[count];
         for (int i = 0; i < count; i++) sets[i] = i % level.Kinds;
-        QueueSets(sets);
+        QueueSets(sets, true);
     }
 
-    void QueueSets(int[] sets)
+    void QueueSets(int[] sets, bool ramped = false)
     {
-        random.Shuffle(sets);
-        // A split set strands at most two pieces. Bound the mixing window
-        // so a legal clear remains possible down to the refill threshold.
-        double spread = Math.Min(14, (RefillAt - 1) / 2) * Math.Clamp(level.Dispersion, 0f, 1f);
+        // The shuffle tool reshuffles freely; the opening keeps set order so
+        // early deals read as clean triples, and ramps the dispersion window
+        // with the set index for a linear difficulty curve.
+        if (!ramped) random.Shuffle(sets);
+        double maxSpread = Math.Min(14, (RefillAt - 1) / 2) * Math.Clamp(level.Dispersion, 0f, 1f);
         var pieces = new (double position, int kind)[sets.Length * 3];
-        for (int i = 0; i < pieces.Length; i++)
-            pieces[i] = (i / 3 + random.NextDouble() * spread, sets[i / 3]);
+        for (int i = 0; i < sets.Length; i++)
+        {
+            double spread = ramped ? maxSpread * System.Math.Pow(i / (double)sets.Length, 2) : maxSpread;
+            for (int k = 0; k < 3; k++)
+                pieces[i * 3 + k] = (i + (random.NextDouble() * 2 - 1) * spread, sets[i]);
+        }
         Array.Sort(pieces);
         foreach (var piece in pieces) deck.Enqueue(piece.kind);
     }

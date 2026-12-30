@@ -2,6 +2,7 @@ shader_type spatial;
 
 uniform int finish;
 uniform bool selected = false;
+uniform vec3 tint = vec3(1.);
 varying vec3 local;
 varying vec3 grain_axis;
 
@@ -92,6 +93,7 @@ void fragment() {
         } else if (finish == 10 || finish == 12 || finish == 3 || finish == 11 || finish == 13) {
             float fibers = noise(p*vec2(53.,12.))*.55 + noise(p*vec2(13.,67.))*.45;
             float light = .24;
+            if (finish == 12) light = .5;
             if (finish == 10 && c.r > .7 && c.g < .2) {
                 float longitude = atan(local.x,local.z);
                 float ribs = pow(.5+.5*cos(12.*longitude),12.);
@@ -184,7 +186,7 @@ void fragment() {
         rough = .19+.04*speck;
     }
     SPECULAR = specular;
-    ALBEDO = base;
+    ALBEDO = base * tint;
     METALLIC = metal;
     ROUGHNESS = rough;
     EMISSION = glow + (selected ? vec3(.85,.72,.18) : vec3(0.));

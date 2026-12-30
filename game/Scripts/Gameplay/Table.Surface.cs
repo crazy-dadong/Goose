@@ -9,6 +9,14 @@ public partial class Table
 {
     readonly record struct Lift(Toy Toy, Vector2 Point, float StartY, float EndY, float Duration, float Reach, bool Central);
     readonly List<Lift> rising = new();
+    // Mutable: the release countdown ticks every physics frame.
+    sealed class Drop(Toy toy, Vector3 spawn, float time)
+    {
+        public Toy Toy = toy;
+        public Vector3 Spawn = spawn;
+        public float Time = time;
+    }
+    readonly List<Drop> dropping = new();
 
     float PlacementLimit(Vector2 direction, float inset)
     {
@@ -17,12 +25,55 @@ public partial class Table
             (NewYearRoom.HalfDepth - inset) / Mathf.Max(.001f, Mathf.Abs(direction.Y)));
     }
 
-    void FillPile(int[] deck)
+    readonly record struct Site(Vector3 Pos, float Radius, float Top);
+
+    // Sample a low landing site on the current pile. This is a placement
+    // bias only: after placement the toys are free to roll outwards.
+    Site SampleSite(Toy toy, List<Site> placed, out bool ok)
     {
+        var (bottom, top, reach) = hulls[toy.Kind].Extents(toy.Basis);
+        float radius = (toy.Radius + reach) * (NewYear ? .391f : .44f);
+        float score = float.PositiveInfinity;
+        var best = Vector3.Zero;
+        float rotation = random.NextSingle() * Mathf.Tau;
+        for (int i = 0; i < 72; i++)
+        {
+            var direction = Vector2.Right.Rotated(-rotation - i * 2.39996f);
+            float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * PlacementLimit(direction, .14f + reach);
+            var p = direction * distance;
+            float y = SupportHeight(toy) + bottom + .035f;
+            foreach (var other in placed)
+            {
+                float gap = radius + other.Radius;
+                float x = p.X - other.Pos.X, z = p.Y - other.Pos.Z;
+                float overlap = gap * gap - x * x - z * z;
+                if (overlap <= 0) continue;
+                y = Mathf.Max(y, other.Pos.Y + (bottom + other.Top) * Mathf.Sqrt(overlap) / gap);
+            }
+            // Start inside the play area instead of dropping the last
+            // layer from behind the HUD. It will press up from below.
+            if (y + top > 8.4f - distance * .42f) continue;
+            float rank = y + (NewYear ? .68f : .34f) * distance + random.NextSingle() * .14f;
+            if (rank >= score) continue;
+            score = rank;
+            best = new Vector3(p.X, y, p.Y);
+        }
+        ok = !float.IsPositiveInfinity(score);
+        return new Site(best, radius, top);
+    }
+
+    void FillPile(int[] deck, bool pour)
+    {
+        // The opening deal pours in from above instead of pressing up from below.
+        if (pour)
+        {
+            PourDeck(deck);
+            return;
+        }
         // Sample a low landing site on the current pile. This is a placement
         // bias only: after placement the toys are free to roll outwards.
         var submerged = new List<Toy>();
-        var placed = new List<(Vector3 pos, float radius, float top)>(deck.Length);
+        var placed = new List<Site>(deck.Length);
         // Some small pieces start below the big ones. Their tips can be
         // spotted between the layers even while their centres are hidden.
         int baseCount = deck.Length >= 30 ? deck.Length * 2 / 3 : deck.Length;
@@ -34,42 +85,50 @@ public partial class Table
                 submerged.Add(toy);
                 continue;
             }
-            var (bottom, top, reach) = hulls[kind].Extents(toy.Basis);
-            float radius = (toy.Radius + reach) * (NewYear ? .391f : .44f);
-            float score = float.PositiveInfinity;
-            var best = Vector3.Zero;
-            float rotation = random.NextSingle() * Mathf.Tau;
-            for (int i = 0; i < 72; i++)
-            {
-                var direction = Vector2.Right.Rotated(-rotation - i * 2.39996f);
-                float distance = Mathf.Sqrt((i + random.NextSingle()) / 72) * PlacementLimit(direction, .14f + reach);
-                var p = direction * distance;
-                float y = SupportHeight(toy) + bottom + .035f;
-                foreach (var other in placed)
-                {
-                    float gap = radius + other.radius;
-                    float x = p.X - other.pos.X, z = p.Y - other.pos.Z;
-                    float overlap = gap * gap - x * x - z * z;
-                    if (overlap <= 0) continue;
-                    y = Mathf.Max(y, other.pos.Y + (bottom + other.top) * Mathf.Sqrt(overlap) / gap);
-                }
-                // Start inside the play area instead of dropping the last
-                // layer from behind the HUD. It will press up from below.
-                if (y + top > 8.4f - distance * .42f) continue;
-                float rank = y + (NewYear ? .68f : .34f) * distance + random.NextSingle() * .14f;
-                if (rank >= score) continue;
-                score = rank;
-                best = new Vector3(p.X, y, p.Y);
-            }
-            if (float.IsPositiveInfinity(score))
+            var site = SampleSite(toy, placed, out bool ok);
+            if (!ok)
             {
                 submerged.Add(toy);
                 continue;
             }
-            placed.Add((best, radius, top));
-            Place(toy, best);
+            placed.Add(site);
+            Place(toy, site.Pos);
         }
         QueueLifts(submerged, .075f);
+    }
+
+    // Deal the opening from just above each landing site: a tight burst of
+    // releases drops the last stretch by physics, so the whole pile forms
+    // within about a second instead of pressing up from below.
+    void PourDeck(int[] deck)
+    {
+        var placed = new List<Site>(deck.Length);
+        float delay = 0;
+        foreach (int kind in deck)
+        {
+            var toy = CreateToy(kind);
+            var site = SampleSite(toy, placed, out bool ok);
+            if (!ok)
+            {
+                // Over a full pile: still enter from above the frame.
+                var (bottom, top, reach) = hulls[kind].Extents(toy.Basis);
+                var direction = Vector2.Right.Rotated(random.NextSingle() * Mathf.Tau);
+                float distance = Mathf.Sqrt(random.NextSingle()) * PlacementLimit(direction, .3f + reach);
+                site = new Site(new Vector3(direction.X * distance, 0, direction.Y * distance),
+                    (toy.Radius + reach) * .4f, top);
+            }
+            placed.Add(site);
+            // Spawn above the frame so toys enter the view falling and never
+            // pop into existence inside it.
+            var spawn = new Vector3(site.Pos.X, NewYear ? 17.5f : 18f, site.Pos.Z);
+            toy.Freeze = true;
+            toy.Visible = false;
+            // Queued toys must not block the falling ones above the pile.
+            toy.CollisionLayer = toy.CollisionMask = 0;
+            Place(toy, spawn);
+            dropping.Add(new Drop(toy, spawn, delay));
+            delay += .006f;
+        }
     }
 
     void Surface(int[] batch)
@@ -147,6 +206,29 @@ public partial class Table
     public override void _PhysicsProcess(double delta)
     {
         if (Mode is Screen.Pause or Screen.Result) return;
+        for (int i = dropping.Count - 1; i >= 0; i--)
+        {
+            var drop = dropping[i];
+            drop.Time -= (float)delta;
+            if (drop.Time > 0) continue;
+            dropping.RemoveAt(i);
+            var toy = drop.Toy;
+            // Only release untouched toys; other code may park a queued toy elsewhere.
+            if (toy.Visible || !toy.Freeze || toy.Position.DistanceTo(drop.Spawn) > .01f) continue;
+            toy.Visible = true;
+            toy.Freeze = false;
+            toy.Sleeping = false;
+            toy.CollisionLayer = ToyLayer;
+            toy.CollisionMask = ToyLayer | SupportMask(toy);
+            // A strong push keeps the fall short enough that the pile still
+            // forms within about a second despite the off-screen spawn.
+            toy.LinearVelocity = Vector3.Down * 18f;
+            toy.AngularVelocity = Vector3.Zero;
+        }
+        // Bound any depenetration pop so a pile can never launch toys off-world.
+        foreach (var toy in toys)
+            if (toy.LinearVelocity.Y > 26f)
+                toy.LinearVelocity = new Vector3(toy.LinearVelocity.X, 26f, toy.LinearVelocity.Z);
         for (int i = rising.Count - 1; i >= 0; i--)
         {
             var lift = rising[i];

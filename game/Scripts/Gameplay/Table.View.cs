@@ -89,7 +89,8 @@ public partial class Table
         float b = Mathf.DegToRad(yaw);
         // Allow headroom for the top tier, especially on shorter displays.
         float distance = Distance + Mathf.Clamp((supply?.Limit ?? 0) - 30, 0, 30) * .075f;
-        if (NewYear) distance += 2.5f;
+        // The widened box needs extra stand-off to keep its rim inside the frame.
+        if (NewYear) distance += 3.6f;
         camera.Position = Vector3.Up * (NewYear ? 1.65f : 1.18f) +
             new Vector3(0, Mathf.Sin(a), Mathf.Cos(a)).Rotated(Vector3.Up, b) * distance;
         // Frame the basin above center, leaving room for the tray at the bottom

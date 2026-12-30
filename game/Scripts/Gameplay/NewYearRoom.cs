@@ -5,7 +5,10 @@ namespace Goose.Gameplay;
 
 public partial class NewYearRoom : Node3D
 {
-    public const float HalfWidth = 6.65f, HalfDepth = 5.3f;
+    // Portrait-phone framing: the footprint is scaled up so the rim reaches the
+    // screen edges and the pile reads square instead of letterboxed.
+    public const float BoxScale = 1.12f;
+    public const float HalfWidth = 6.65f * BoxScale, HalfDepth = 5.3f * BoxScale;
     public const float FloorY = -.6f, RimY = 3.55f;
     const uint WallLayer = 1;
 
@@ -188,7 +191,7 @@ public partial class NewYearRoom : Node3D
 
     static void SideTable(Toy.Sculptor room, int side)
     {
-        var p = new Vector3(side*8.37f,.12f,-4.55f);
+        var p = new Vector3(side*9.7f,.12f,-4.55f);
         room.Block(DarkWood,p,new(1.13f,.18f,.91f),.131f);
         room.Block(Gold,p+Vector3.Up*.07f,new(1.145f,.033f,.923f),.031f);
         foreach (int x in new[] { -1,1 })
@@ -210,59 +213,60 @@ public partial class NewYearRoom : Node3D
     void BuildBox(Toy.Sculptor room)
     {
         const float extra = RimY - 1.47f, half = extra / 2;
-        room.Block(DarkWood,new(0,-.94f,0),new(7.14f,.29f,5.85f),.18f);
+        const float k = BoxScale;
+        room.Block(DarkWood,new(0,-.94f,0),new(7.14f*k,.29f,5.85f*k),.18f);
         room.Block("f3cfa1",new(0,FloorY-.175f,0),new(HalfWidth,.175f,HalfDepth),.141f);
         foreach (int sign in new[] { -1,1 })
         {
             float x = sign*(HalfWidth+.25f), z = sign*(HalfDepth+.25f);
-            room.Block("90172a",new(0,.22f+half,z),new(7.15f,1.12f+half,.25f),.126f);
+            room.Block("90172a",new(0,.22f+half,z),new(7.15f*k,1.12f+half,.25f),.126f);
             room.Block("90172a",new(x,.22f+half,0),new(.25f,1.12f+half,HalfDepth+.06f),.126f);
-            room.Block("c5312e",new(0,.28f+half,z+sign*.237f),new(6.87f,.78f+half,.062f),.06f);
+            room.Block("c5312e",new(0,.28f+half,z+sign*.237f),new(6.87f*k,.78f+half,.062f),.06f);
             for (int j = 0; j < 3; j++)
             {
                 string color = j == 1 ? "81132a" : j == 0 ? "c78832" : "ffcf64";
                 float y = RimY-.34f+j*.132f;
-                room.Block(color,new(0,y,z),new(7.17f,.079f,.254f),.073f);
+                room.Block(color,new(0,y,z),new(7.17f*k,.079f,.254f),.073f);
                 room.Block(color,new(x,y,0),new(.254f,.079f,HalfDepth+.045f),.073f);
             }
-            room.Block("b62b2a",new(0,RimY,z),new(7,.028f,.133f),.026f);
+            room.Block("b62b2a",new(0,RimY,z),new(7f*k,.028f,.133f),.026f);
             room.Block("b62b2a",new(x,RimY,0),new(.133f,.028f,HalfDepth),.026f);
-            room.Block(Gold,new(0,-.61f,z+sign*.247f),new(7.09f,.07f,.071f),.061f);
+            room.Block(Gold,new(0,-.61f,z+sign*.247f),new(7.09f*k,.07f,.071f),.061f);
             foreach (int s in new[] { -1,1 })
             {
-                room.Block(Gold,new(s*6.77f,.29f+half,z+sign*.27f),new(.34f,1.04f+half,.083f),.082f);
-                room.Block(Gold,new(s*6.75f,1.48f+extra,z),new(.413f,.079f,.28f),.068f);
-                room.Ball(Brass,new(s*6.75f,1.557f+extra,z),new(.111f,.046f,.111f));
+                room.Block(Gold,new(s*6.77f*k,.29f+half,z+sign*.27f),new(.34f,1.04f+half,.083f),.082f);
+                room.Block(Gold,new(s*6.75f*k,1.48f+extra,z),new(.413f,.079f,.28f),.068f);
+                room.Ball(Brass,new(s*6.75f*k,1.557f+extra,z),new(.111f,.046f,.111f));
             }
             for (int i = -5; i <= 5; i++)
-                room.Ball(Brass,new(i*1.05f,.81f+extra,z+sign*.32f),new(.087f,.087f,.05f));
-            var clasp = new Vector3(sign*2.53f,.26f+half,HalfDepth+.59f);
+                room.Ball(Brass,new(i*1.05f*k,.81f+extra,z+sign*.32f),new(.087f,.087f,.05f));
+            var clasp = new Vector3(sign*2.53f*k,.26f+half,HalfDepth+.59f);
             room.Block(Gold,clasp,new(.39f,.58f,.094f),.091f);
             room.Block("7f2826",clasp+Vector3.Back*.093f,new(.27f,.38f,.042f),.04f);
             room.Hoop(Brass,clasp+Vector3.Back*.175f,.227f,.064f,90);
             room.Ball(Gold,clasp+new Vector3(0,.23f,.175f),new(.148f,.12f,.125f));
         }
-        room.Ball(Gold,new(0,.26f+half,5.88f),new(.77f,.77f,.15f));
-        Sign(this,"福",new(0,.26f+half,6.05f),65,.016f,"962536");
+        room.Ball(Gold,new(0,.26f+half,HalfDepth+.58f),new(.77f,.77f,.15f));
+        Sign(this,"福",new(0,.26f+half,HalfDepth+.75f),65,.016f,"962536");
 
         lid.Position = new(0,1.40f+extra,-HalfDepth-.23f);
         AddChild(lid);
         var panel = new Toy.Sculptor();
-        panel.Block(DarkWood,new(0,0,1.42f),new(7.14f,.20f,1.47f),.185f);
-        panel.Block(Gold,new(0,-.18f,1.42f),new(7.02f,.074f,1.34f),.071f);
-        panel.Block("a51630",new(0,-.25f,1.42f),new(6.94f,.067f,1.255f),.065f);
-        panel.Block("c32132",new(0,-.314f,1.42f),new(6.73f,.036f,1.07f),.034f);
+        panel.Block(DarkWood,new(0,0,1.42f*k),new(7.14f*k,.20f,1.47f*k),.185f);
+        panel.Block(Gold,new(0,-.18f,1.42f*k),new(7.02f*k,.074f,1.34f*k),.071f);
+        panel.Block("a51630",new(0,-.25f,1.42f*k),new(6.94f*k,.067f,1.255f*k),.065f);
+        panel.Block("c32132",new(0,-.314f,1.42f*k),new(6.73f*k,.036f,1.07f*k),.034f);
         foreach (int sign in new[] { -1,1 })
         {
-            panel.Block(Gold,new(0,-.36f,1.42f+sign*1.074f),new(6.74f,.022f,.023f),.019f);
-            panel.Block(Gold,new(sign*6.72f,-.36f,1.42f),new(.025f,.022f,1.07f),.018f);
-            var branch = new Vector3(sign*6.64f,-.38f,.47f);
-            var tip = new Vector3(sign*2.22f,-.39f,2.17f);
+            panel.Block(Gold,new(0,-.36f,(1.42f+sign*1.074f)*k),new(6.74f*k,.022f,.023f),.019f);
+            panel.Block(Gold,new(sign*6.72f*k,-.36f,1.42f*k),new(.025f,.022f,1.07f*k),.018f);
+            var branch = new Vector3(sign*6.64f*k,-.38f,.47f*k);
+            var tip = new Vector3(sign*2.22f*k,-.39f,2.17f*k);
             panel.Stem("762334",branch,tip,.049f);
             for (int i = 0; i < 6; i++)
             {
                 var root = branch.Lerp(tip,.13f+i*.15f);
-                var end = root+new Vector3(-sign*.25f,0,i%2 == 0 ? .57f : -.34f);
+                var end = root+new Vector3(-sign*.25f*k,0,(i%2 == 0 ? .57f : -.34f)*k);
                 panel.Stem("802233",root,end,.035f);
                 float size = i%2 == 0 ? .155f : .105f;
                 for (int j = 0; j < 5; j++)
@@ -273,10 +277,10 @@ public partial class NewYearRoom : Node3D
                 panel.Ball(Gold,end-Vector3.Up*.072f,Vector3.One*size*.61f);
             }
         }
-        panel.Hoop(Brass,new(0,-.385f,1.42f),.945f,.045f);
-        panel.Hoop(Gold,new(0,-.385f,1.42f),.85f,.019f);
+        panel.Hoop(Brass,new(0,-.385f,1.42f*k),.945f*k,.045f);
+        panel.Hoop(Gold,new(0,-.385f,1.42f*k),.85f*k,.019f);
         lid.AddChild(new MeshInstance3D { Mesh = panel.BakeMesh(-2) });
-        var seal = new Node3D { Position = new(0,-.451f,1.42f), RotationDegrees = new(90,0,0) };
+        var seal = new Node3D { Position = new(0,-.451f,1.42f*k), RotationDegrees = new(90,0,0) };
         lid.AddChild(seal);
         Sign(seal,"福",Vector3.Zero,96,.015f,"ffda83");
     }

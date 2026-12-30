@@ -136,8 +136,10 @@ public partial class Table : Node3D
         Mode = menu ? Screen.Menu : Screen.Play;
         supply = new ToySupply(LevelInfo, random);
         ResetView();
+        // The FOV cap depends on the level, so re-frame whenever the stage changes.
+        RefreshLayout();
         hud.Reset();
-        Fill(supply.Opening());
+        Fill(supply.Opening(), true);
     }
 
     static int LevelOverride(int[] settings, int stage, int fallback)
@@ -151,14 +153,15 @@ public partial class Table : Node3D
         return stage < settings.Length ? settings[stage] : fallback;
     }
 
-    void Fill(int[] deck)
+    void Fill(int[] deck, bool pour = false)
     {
         SetLit(null);
         foreach (var toy in toys) { RemoveChild(toy); toy.QueueFree(); }
         rising.Clear();
+        dropping.Clear();
         toys.Clear();
-        // Seed a low pile and ease any excess toys in from below.
-        FillPile(deck);
+        // The opening deal pours in from above; shuffles keep the seeded pile.
+        FillPile(deck, pour);
     }
 
     Toy CreateToy(int kind)

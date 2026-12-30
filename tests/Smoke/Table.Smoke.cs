@@ -56,7 +56,7 @@ public partial class Table
         async Task Settle(int max = 600)
         {
             int waited = 0;
-            while (waited < max && toys.Any(t => t.RiseTime > 0 || !t.Sleeping && t.LinearVelocity.LengthSquared() > .25f))
+            while (waited < max && (dropping.Count > 0 || toys.Any(t => t.RiseTime > 0 || !t.Sleeping && t.LinearVelocity.LengthSquared() > .25f)))
             {
                 await Frames(10);
                 waited += 10;
@@ -65,11 +65,12 @@ public partial class Table
         async Task WaitForWave()
         {
             float wait = toys.Max(t => t.RiseTime);
+            foreach (var drop in dropping) wait = Mathf.Max(wait, drop.Time);
             if (wait > 3.5f)
                 GD.Print($"Long queue: {wait:F2} seconds {string.Join(", ", rising.Select(l => $"k{l.Toy.Kind} {l.Reach:F1}r {l.Toy.RiseTime:F2}s"))}");
-            int budget = (int)Math.Ceiling(wait * 60) + 6;
-            for (int i = 0; i < budget && rising.Count > 0; i += 6) await Frames(6);
-            Expect(rising.Count == 0 && toys.All(t => t.RiseTime == 0 && t.Visible && !t.Freeze),
+            int budget = (int)Math.Ceiling(wait * 60) + 120;
+            for (int i = 0; i < budget && (rising.Count > 0 || dropping.Count > 0); i += 6) await Frames(6);
+            Expect(rising.Count == 0 && dropping.Count == 0 && toys.All(t => t.RiseTime == 0 && t.Visible && !t.Freeze),
                 $"whole wave surfaced (stage {Stage+1}, {Mode}, {wait:F2}s budget, {rising.Count} left)");
         }
         // Collect raw timings outside of the auto-player. Fixed-timestep
@@ -192,7 +193,9 @@ public partial class Table
             if (OS.GetCmdlineUserArgs().Contains("--new-year-preview"))
             {
                 Click(hud.BottomPoint(new(360,1106)));
-                await Frames(200);
+                await Frames(24);
+                Snapshot("new-year-pour");
+                await Frames(176);
                 await WaitForWave();
                 Expect(Stage == Level.NewYearIndex && NewYear && toys.Count == supply.Limit, "New Year menu entry");
                 await Settle();
@@ -217,6 +220,8 @@ public partial class Table
                 }
                 foreach (int kind in new[] { 9, 19 })
                 {
+                    // The opening deck is shuffled, so a ring species may not be on the field yet.
+                    if (!surfaces.ContainsKey(Toy.FestivalOffset + kind)) continue;
                     var ring = surfaces[Toy.FestivalOffset + kind].body;
                     using var centerRay = ring.IntersectRay(Vector3.Up * 3, Vector3.Down);
                     using var rimRay = ring.IntersectRay(new(.66f, 3, 0), Vector3.Down);
@@ -248,8 +253,9 @@ public partial class Table
             Click(hud.BottomPoint(new(360,1032)));
             await Frames(3);
             GD.Print($"Initial peak {toys.Max(t => t.Position.Y):F2}, {rising.Count} surfacing by {toys.Max(t => t.RiseTime):F2}s");
+            await Frames(17);
             Snapshot("opening");
-            await Frames(142);
+            await Frames(86);
             await WaitForWave();
             Expect(Stage == 2 && toys.Count == supply.Limit && Underwater == LevelInfo.Sets * 3 - supply.Limit, "level selection");
             CheckPile();
